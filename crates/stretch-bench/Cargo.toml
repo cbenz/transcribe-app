@@ -1,0 +1,18 @@
+[package]
+name = "stretch-bench"
+description = "Desktop time-stretch bench: one tab per engine, A/B, spectrogram, metric vector"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = []
+rubberband = ["engine/rubberband"]
+
+[dependencies]
+engine = { path = "../engine" }
+anyhow = "1"
+cpal = "0.18"
+eframe = "0.37"
+egui = "0.37"
+rfd = "0.15"

@@ -1,0 +1,26 @@
+[package]
+name = "engine"
+description = "Audio decoding, time-stretch engines and slowdown metrics for the bench"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = ["signalsmith", "soundtouch", "timestretch"]
+signalsmith = ["dep:signalsmith-stretch"]
+soundtouch = ["dep:soundtouch"]
+timestretch = ["dep:timestretch"]
+# Rubber Band is GPL-2.0-or-later on both the engine and the binding: opt-in only.
+rubberband = ["dep:rubberband"]
+
+[dependencies]
+anyhow = "1"
+realfft = "3.5"
+rustfft = "6.4"
+rubato = "5.1"
+symphonia = { version = "0.6", features = ["all"] }
+
+signalsmith-stretch = { version = "0.1.3", optional = true }
+rubberband = { version = "0.1.5", optional = true }
+soundtouch = { version = "0.5.4", optional = true }
+timestretch = { version = "0.16", optional = true }
