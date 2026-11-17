@@ -24,6 +24,7 @@ struct Shared {
     total_frames: AtomicUsize,
     playing: AtomicBool,
     finished: AtomicBool,
+    looping: AtomicBool,
     channels: usize,
 }
 
@@ -69,6 +70,7 @@ impl Playback {
             total_frames: AtomicUsize::new(0),
             playing: AtomicBool::new(false),
             finished: AtomicBool::new(false),
+            looping: AtomicBool::new(false),
             channels,
         });
 
@@ -126,6 +128,11 @@ impl Playback {
         let _ = self.tx.send(Command::Seek(frame));
     }
 
+    /// Loop the current buffer: reaching the end restarts at frame 0 instead of stopping.
+    pub fn set_looping(&self, looping: bool) {
+        self.shared.looping.store(looping, Ordering::Relaxed);
+    }
+
     pub fn stats(&self) -> PlaybackStats {
         PlaybackStats {
             position: self.shared.position.load(Ordering::Relaxed),
@@ -133,6 +140,21 @@ impl Playback {
             playing: self.shared.playing.load(Ordering::Relaxed),
         }
     }
+}
+
+/// One step of the transport: wrap to the start when looping, stop at the end otherwise.
+/// Returns whether a frame is available to copy. Pure so the wrap logic is testable.
+fn next_frame(position: &mut usize, total: usize, looping: bool) -> bool {
+    if total == 0 {
+        return false;
+    }
+    if *position >= total {
+        if !looping {
+            return false;
+        }
+        *position = 0;
+    }
+    true
 }
 
 fn build<T>(
@@ -170,10 +192,11 @@ where
         }
 
         let playing = shared.playing.load(Ordering::Relaxed);
+        let looping = shared.looping.load(Ordering::Relaxed);
         let total = current.len() / channels;
         let mut position = shared.position.load(Ordering::Relaxed);
         for frame in data.chunks_mut(channels) {
-            if playing && position < total {
+            if playing && next_frame(&mut position, total, looping) {
                 for (ch, out) in frame.iter_mut().enumerate() {
                     *out = T::from_sample(current[position * channels + ch]);
                 }
@@ -185,11 +208,9 @@ where
             }
         }
         shared.position.store(position, Ordering::Relaxed);
-        if position >= total && total > 0 {
-            if playing {
-                shared.playing.store(false, Ordering::Relaxed);
-                shared.finished.store(true, Ordering::Relaxed);
-            }
+        if position >= total && total > 0 && !looping && playing {
+            shared.playing.store(false, Ordering::Relaxed);
+            shared.finished.store(true, Ordering::Relaxed);
         }
     };
 
@@ -201,4 +222,31 @@ where
             None,
         )
         .map_err(|e| format!("building the output stream: {e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::next_frame;
+
+    #[test]
+    fn advancing_stops_at_the_end_without_loop() {
+        let mut position = 9;
+        assert!(next_frame(&mut position, 10, false));
+        position = 10;
+        assert!(!next_frame(&mut position, 10, false));
+        assert_eq!(position, 10);
+    }
+
+    #[test]
+    fn advancing_wraps_when_looping() {
+        let mut position = 10;
+        assert!(next_frame(&mut position, 10, true));
+        assert_eq!(position, 0);
+    }
+
+    #[test]
+    fn an_empty_buffer_has_no_frame() {
+        let mut position = 0;
+        assert!(!next_frame(&mut position, 0, true));
+    }
 }

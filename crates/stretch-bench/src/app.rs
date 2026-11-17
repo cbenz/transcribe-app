@@ -67,9 +67,12 @@ struct BenchApp {
     ab_a: AbChoice,
     ab_b: AbChoice,
     ab_showing_b: bool,
+    looping: bool,
     needs_render: bool,
     status: String,
     report_speeds: String,
+    /// Focus/raise the window once, after the first frame.
+    raised: bool,
 }
 
 impl BenchApp {
@@ -104,10 +107,32 @@ impl BenchApp {
             ab_a: AbChoice::Engine(0),
             ab_b: AbChoice::Engine(usize::from(engines_count > 1)),
             ab_showing_b: false,
+            looping: false,
             needs_render: true,
             status: String::new(),
             report_speeds: "0.1,0.25,0.5,1".to_string(),
+            raised: false,
         };
+        match &app.playback {
+            Some(playback) => println!(
+                "stretch-bench: output device \"{}\" ({} Hz, {} ch)",
+                playback.device_name, playback.sample_rate, playback.channels
+            ),
+            None => println!(
+                "stretch-bench: no audio device ({}) — rendering and metrics still work",
+                app.playback_error.as_deref().unwrap_or("unknown error")
+            ),
+        }
+        println!(
+            "stretch-bench: {} engine(s): {}",
+            app.tabs.len(),
+            app.tabs
+                .iter()
+                .map(|tab| tab.engine.name())
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+        println!("stretch-bench: opening the window (a window, not a terminal UI)");
         if let Some(path) = initial_file {
             app.load_file(path);
         }
@@ -344,8 +369,14 @@ impl BenchApp {
         let stats = self.playback.as_ref().map(|p| p.stats());
         let playing = stats.as_ref().is_some_and(|s| s.playing);
         ui.horizontal(|ui| {
+            let play_hint = if playing {
+                "Pause the excerpt (space)"
+            } else {
+                "Play the rendered excerpt from the current position (space)"
+            };
             if ui
                 .button(if playing { "⏸ Pause" } else { "▶ Play" })
+                .on_hover_text(play_hint)
                 .clicked()
             {
                 if playing {
@@ -356,18 +387,27 @@ impl BenchApp {
                     self.start_playback(false);
                 }
             }
-            if ui.button("⏹ Stop").clicked() {
+            if ui
+                .button("⏹ Stop")
+                .on_hover_text("Stop and return to the start of the excerpt (s)")
+                .clicked()
+            {
                 if let Some(playback) = &self.playback {
                     playback.stop();
                 }
             }
-            if ui.button("⏮ Excerpt start").clicked()
+            if ui
+                .button("⏮ Excerpt start")
+                .on_hover_text("Seek to the start of the excerpt, without stopping (no shortcut)")
+                .clicked()
                 && let Some(playback) = &self.playback
             {
                 playback.seek(0);
             }
             ui.separator();
-            ui.checkbox(&mut self.ab_active, "A/B");
+            ui.checkbox(&mut self.ab_active, "A/B").on_hover_text(
+                "Compare two engines on the same excerpt and factor; b swaps them while this is on",
+            );
             if self.ab_active {
                 ui.label("A");
                 egui::ComboBox::from_id_salt("ab-a")
@@ -381,7 +421,9 @@ impl BenchApp {
                                 tab.engine.name(),
                             );
                         }
-                    });
+                    })
+                    .response
+                    .on_hover_text("Engine played while the switch shows A");
                 ui.label("B");
                 egui::ComboBox::from_id_salt("ab-b")
                     .selected_text(self.ab_b.label(&self.tabs))
@@ -394,16 +436,33 @@ impl BenchApp {
                                 tab.engine.name(),
                             );
                         }
-                    });
+                    })
+                    .response
+                    .on_hover_text("Engine played while the switch shows B");
                 let label = if self.ab_showing_b {
                     "A ← (show A)"
                 } else {
                     "B → (show B)"
                 };
-                if ui.button(label).clicked() {
+                if ui
+                    .button(label)
+                    .on_hover_text("Swap A and B at the current position (b)")
+                    .clicked()
+                {
                     self.switch_ab();
                 }
             }
+            if ui
+                .checkbox(&mut self.looping, "🔁 Loop")
+                .on_hover_text("Restart the excerpt at its end instead of stopping (l)")
+                .changed()
+                && let Some(playback) = &self.playback
+            {
+                playback.set_looping(self.looping);
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.weak("space play/pause · s stop · b A/B · l loop");
+            });
         });
     }
 
@@ -481,15 +540,31 @@ impl BenchApp {
 impl eframe::App for BenchApp {
     fn ui(&mut self, root: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = root.ctx().clone();
-        // Keyboard: space plays/pauses, B swaps A/B, S stops.
-        let (space, ab_key, stop_key) = ctx.input(|i| {
-            (
-                i.key_pressed(egui::Key::Space),
-                i.key_pressed(egui::Key::B),
-                i.key_pressed(egui::Key::S),
-            )
-        });
-        if space {
+        // Never swallow typing: while a TextEdit has focus, `s`, `b` and space belong to it.
+        let typing = ctx.text_edit_focused();
+        if !self.raised {
+            // The compositor may leave a freshly launched window behind the terminal; ask for
+            // focus once. Nothing here steals input mid-session.
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+            self.raised = true;
+        }
+        // Keyboard: space plays/pauses, B swaps A/B, S stops. Consume the key so it cannot also
+        // activate whatever widget happens to have focus (space on a focused checkbox used to
+        // toggle A/B at the same time as it started playback).
+        let (space, ab_key, stop_key, loop_key) = if typing {
+            (false, false, false, false)
+        } else {
+            ctx.input_mut(|i| {
+                (
+                    i.consume_key(egui::Modifiers::NONE, egui::Key::Space),
+                    i.consume_key(egui::Modifiers::NONE, egui::Key::B),
+                    i.consume_key(egui::Modifiers::NONE, egui::Key::S),
+                    i.consume_key(egui::Modifiers::NONE, egui::Key::L),
+                )
+            })
+        };
+        if space && !typing {
             let playing = self.playback.as_ref().is_some_and(|p| p.stats().playing);
             if playing {
                 if let Some(playback) = &self.playback {
@@ -499,11 +574,20 @@ impl eframe::App for BenchApp {
                 self.start_playback(false);
             }
         }
-        if ab_key && self.ab_active {
+        if ab_key && self.ab_active && !typing {
             self.switch_ab();
         }
-        if stop_key && let Some(playback) = &self.playback {
+        if stop_key
+            && !typing
+            && let Some(playback) = &self.playback
+        {
             playback.stop();
+        }
+        if loop_key {
+            self.looping = !self.looping;
+            if let Some(playback) = &self.playback {
+                playback.set_looping(self.looping);
+            }
         }
 
         egui::Panel::top("controls").show(root, |ui| {

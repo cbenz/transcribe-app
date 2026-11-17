@@ -26,7 +26,9 @@ cargo run --release -p stretch-bench --no-default-features --features soundtouch
 
 The GUI opens `~/Music/Transcription/Erroll Garner - Like It Is.m4a` when it exists. Otherwise use
 **Open audio…**, or pass a path as the first argument. Keyboard: `space` play/pause, `b` swap A/B,
-`s` stop.
+`s` stop, `l` loop the excerpt. Every transport control shows its shortcut in a hover tooltip, and
+the shortcuts are also printed at the right of the transport row. Shortcuts are ignored while a
+text field has focus.
 
 ## What it does
 
@@ -34,6 +36,8 @@ The GUI opens `~/Music/Transcription/Erroll Garner - Like It Is.m4a` when it exi
 - **Speed slider 0.1x–4x** (playback speed: 0.5x is twice as long). Rendering is offline per
   excerpt and per factor, then played through cpal in push mode; re-rendering happens when the
   excerpt or factor changes.
+- **Loop** replays the rendered excerpt instead of stopping at its end; it is a checkbox in the
+  transport row and a `l` shortcut.
 - **A/B**: pick two engines, the switch swaps the pre-rendered buffers at the current position.
   The two buffers are not sample-aligned: real-time stretchers carry different, content-dependent
   delays (Rubber Band moves an impulse by ~500 ms at 0.1x and a click train by ~50 ms).
