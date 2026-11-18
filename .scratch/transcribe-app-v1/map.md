@@ -39,6 +39,7 @@ established by a desktop bench.
 - [Marker and structure model](issues/03-grilling-marker-and-structure-model.md): the mark is the truth and a span is an attribute of its opening mark; the structure is a business object of occurrences tiling the whole file, not a marker layer; repeats are not stored, `Form` is a derived display summary. Vocabulary in `GLOSSARY.md`, reasoning in ADR-0001 and ADR-0002.
 - [Semantic export formats and existing structure models](issues/12-research-semantic-formats-and-structure-models.md): MEI is the only format that keeps written form and execution order apart; MusicXML cannot even pair a forward repeat with its backward; Cubase's arranger chain is the closest existing model of a named, repeated structure.
 - [Objective metrics for slowdown quality](issues/11-research-objective-slowdown-metrics.md): no published scalar predicts perceived quality, so the bench reports a named vector — warble as periodic FM in cents, three transient ratios — and ranks nothing on kurtosis.
+- [Commands, shortcuts and undo/redo](issues/04-grilling-commands-shortcuts-undo.md): one command table dispatched by a single function, undo as document snapshots, and a hard line between the `Document` (the work, undoable) and the `Session` (playhead, rate, loop, selection, saved but never undone). Shortcuts live in a user settings file holding overrides only, remapped from the interface. Reasoning in ADR-0003. Internationalisation carved out to ticket 15.
 
 ## Not yet specified
 
@@ -54,6 +55,13 @@ established by a desktop bench.
 - Phrase tags (key-value) and the catalogue of phrases across pieces.
 - Multi-track presentation: which tracks exist, in which order, how they stack, and
   whether the "ateliers" are separate modes.
+- A command inspector: a mode where clicking any control reveals the command behind it and
+  offers to set its shortcut, replacing the copy-the-id-then-filter-in-settings detour. The
+  `command_button` helper already records each command's rect, which is the prerequisite; the
+  mode itself is out of v1.
+- Chorded and double-tap bindings (`Shift Shift`), the latter possibly as a modifier for
+  navigating between `Mark`s. Out of v1; the binding schema would have to grow a modifier
+  state machine.
 
 ## Out of scope
 
