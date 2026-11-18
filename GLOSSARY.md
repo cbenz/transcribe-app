@@ -53,3 +53,21 @@ _Avoid_: silent, skipped, filler
 **Tag**:
 A key-value annotation attached to a part or a mark.
 _Avoid_: label, metadata
+
+### Editing and history
+
+**Document**:
+The work itself — layers, marks and their spans, structure, occurrences, parts — as the single whole that undo and redo move.
+_Avoid_: project, model, state
+
+**Session**:
+Where the user is in the document and in playback — playhead, playback rate, transposition, loop, selection, zoom, layer visibility. Saved with the project, never undone.
+_Avoid_: state, view
+
+**Command**:
+A named action the user triggers from a key, a button or the palette. It has an identity, a label, its shortcuts and its availability, and holds no state.
+_Avoid_: action, operation, handler
+
+**Edit**:
+The record of one change to the document, as the history keeps it; undoing it restores the document to the state before it.
+_Avoid_: command, transaction, changeset
