@@ -1,7 +1,7 @@
 # Workspace layout
 
 Type: prototype
-Status: open
+Status: claimed
 Blocked by: —
 
 ## Question

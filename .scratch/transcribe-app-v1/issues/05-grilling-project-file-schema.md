@@ -1,7 +1,7 @@
 # Project file schema
 
 Type: grilling
-Status: open
+Status: claimed
 Blocked by: 03, 04
 
 ## Question
