@@ -1,0 +1,13 @@
+[package]
+name = "waveform-prototype"
+description = "Throwaway prototype: multi-line waveform layout, line breaking, zoom, cross-line playhead/marks/loop/selection"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow = "1"
+eframe = "0.37"
+egui = "0.37"
+rfd = "0.15"
+symphonia = { version = "0.6", features = ["all"] }
