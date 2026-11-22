@@ -91,6 +91,10 @@ synthetic click train so it runs on any machine.
 crates/engine        decoding (symphonia), resampling (rubato), the TimeStretchEngine trait and
                      one implementation per engine, the metric vector, the tone battery
 crates/stretch-bench eframe/egui UI, cpal playback, spectrogram, headless report CLI
+crates/waveform-prototype
+                     throwaway prototype of the multi-line waveform: three line breaks, one
+                     global zoom, fit to screen, isolate, cross-line playhead/marks/loop/
+                     selection, a whole-piece minimap; see its own README
 ```
 
 Diagnostic examples in `crates/engine/examples/`: `impulse_latency` and `impulse_drift` measure
