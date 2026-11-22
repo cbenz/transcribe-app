@@ -1,8 +1,10 @@
 # waveform-prototype
 
-Throwaway code that answers [issue 08](../../.scratch/transcribe-app-v1/issues/08-prototype-multi-line-waveform.md):
-what the multi-line waveform looks like, and how it behaves on a piece of music. It is not the
-player, and nothing here is meant to survive into `crates/app`.
+Throwaway code that answers [issue 08](../../.scratch/transcribe-app-v1/issues/08-prototype-multi-line-waveform.md)
+— what the multi-line waveform looks like, and how it behaves on a piece of music — and, since
+[issue 09](../../.scratch/transcribe-app-v1/issues/09-prototype-workspace-layout.md), how the
+workspace is arranged around it. It is not the player, and nothing here is meant to survive into
+`crates/app`.
 
 ## Run
 
@@ -85,6 +87,35 @@ The orange of the first build is gone from every set: on a waveform it reads as 
 a musical part. In every set, `Intro` and `Outro` are neutral greys a step behind the musical
 hues, and `Ignored` is further back still: its block is drawn dimmer and its waveform sits under
 a veil of the surface colour, because a part that does not count should not compete for the eye.
+
+## The workspace arrangements
+
+Issue 09 asks what wins the height, and where the commands live. The `WORKSPACE` row of the top
+bar switches between three arrangements, each with the same canvas, the same session and the same
+file. `tab` cycles them.
+
+| Arrangement | What it does |
+|---|---|
+| One canvas | The waveform stack keeps the window. The other tracks become rows **inside each line**: a chord row above the waveform, a marks lane and a spectrum strip below it. The structure stays where ticket 08 put it, inside the block. |
+| Track strips | The video-editor shape: Structure, Chords, Waveform, Marks and Spectrum as strips stacked **above one line**, each named in a header column on the left. The wheel pans the window horizontally, `ctrl+wheel` zooms it. |
+| Ateliers | Marking and transcription are **modes**. Balisage is the canvas; Transcription shrinks the canvas to a resizable strip at the top, gives the height to a notes document, and puts a minibuffer at the bottom for commands. |
+
+The switches behind it: `chords`, `marks lane`, `spectrum`, `headers` (all off by default except
+in `Track strips`, which turns chords and the marks lane on). `spectrum` is out of v1 and is only
+there to measure what it would cost in height. The generated chord grid and notes document are
+demo content, like the parts and the marks.
+
+`window` resizes the real window to the sizes the ticket judges: **1440×900**, **13" 1280×800**
+and **13" dense 1024×640**. The multi-line waveform wants height, so the small preset is the
+actual test.
+
+The command surface is a palette (`:`, `ctrl+cmd+k`, or the button in the `WORKSPACE` row) filtered by typing,
+with `↑↓` and `enter`. In the transcription atelier the same filter runs in the minibuffer at the
+bottom of the window, and the field keeps the keyboard, so the single-letter shortcuts are dead
+there until it is dismissed. That is a finding, not a bug: a command surface that is always a
+text field and a canvas driven by single keys do not coexist.
+
+Screenshots 24 to 30 cover the three arrangements, the tracks inside a line, and the two ateliers.
 
 ## Prototype variables
 
@@ -169,6 +200,7 @@ switch. New marks land there.
 
 ## Keys
 
+`tab` next workspace arrangement, `alt`+`tab` ateliers, `:` or `ctrl+cmd+k` the command palette,
 `space` play/pause (fake clock), `s` stop, `←/→` seek 1 s (shift: 5 s), `↑/↓` same column on the
 previous/next line, `home/end` start/end of the line (ctrl: of the piece), `n/p` next/previous
 part change, `drag` select (left button only), `double click` select the part under the pointer,
@@ -202,6 +234,26 @@ The verdict belongs to the author and lives in the issue. What the prototype mak
 - Fit to screen with part-aligned lines needs the line height to adapt, otherwise the whole piece
   lands in a fifth of the window.
 
+## What the arrangements show
+
+- **Tracks and the multi-line canvas disagree about what a row is.** A strip above the canvas is
+  one row for the whole window; a stacked line is one row per line. The strips arrangement has to
+  give up the multi-line fit to stay aligned, and then it needs a horizontal offset the stacked
+  model does not have. This is the cost the author's video-editor picture hides.
+- **Inside a line, a track costs height on every line at once.** Four rows of tracks at 16–22 px
+  each turn a 12-line fit into an 8-line fit: the piece no longer fits the window at the same
+  line height. Switching `spectrum` on makes the point brutally, even capped at 40% of a line.
+- **What a track needs in v1 is visibility and height, not mute and solo.** There is one audio
+  stream; the waveform, the chords and the structure are views of it, not signals that can be
+  silenced. Mute/solo would mean stems, which v1 does not have.
+- **A command palette and a minibuffer are not the same surface.** The palette is an interruption
+  over the canvas (good for a rare command); the minibuffer is a permanent line at the bottom
+  (good for typing a chord or a note). Neither gives back the single-letter keys the canvas
+  navigation wants while it holds the keyboard.
+- **The chords want to be read where the music is.** In the one-canvas arrangement the chord row
+  sits above each line and moves with the music; as a strip it is a second, independent axis to
+  keep in sight. For repeated fine listening the row inside the line keeps the eye in one place.
+
 ## Layout
 
 ```
@@ -209,10 +261,12 @@ src/layout.rs   line breaking, time↔x mapping, timecode; pure functions with u
 src/model.rs    Part, Occurrence, Structure, Layer, Session (playhead, selection, loop, isolate)
 src/peaks.rs    streaming peak pyramid (symphonia) or a synthetic signal
 src/app.rs      egui window, interaction, painting, looks, scripted screenshots
+src/app/workspace.rs  the three arrangements, track rows and strips, the command palette, the
+                notes document, and the generated chords and notes
 shots/          twenty-three screenshots on a real piece, produced by `--shots`
 ```
 
-`--shots DIR` writes PPM files of twenty-three scripted states and exits. It is how the images in
+`--shots DIR` writes PPM files of thirty scripted states and exits. It is how the images in
 `shots/` were made, not a feature:
 
 ```sh
@@ -220,7 +274,8 @@ cargo run --release -p waveform-prototype -- --shots /tmp/shots
 ```
 
 Tests: `cargo test -p waveform-prototype` covers the line breakers (tiling, region anchors,
-sliver handling, ragged widths), the mapping, the timecode, and the three scroll models. The
+sliver handling, ragged widths), the mapping, the timecode, the three scroll models, the palette
+filter, the chord grid's coverage and the order of the notes document. The
 scroll tests run the real `frame` through `egui::Context::run_ui` with synthetic `MouseWheel`
 events, which is the no-dependency way to drive an egui app headlessly; `egui_kittest` is the
 heavier option when snapshots are wanted.
