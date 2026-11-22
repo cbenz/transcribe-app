@@ -1,93 +1,101 @@
 //! Ticket 09 — how the workspace is arranged.
 //!
-//! Three arrangements share one canvas and one session, so only what surrounds the waveform
-//! changes. That is the question: what wins the height, and where the commands live.
+//! The canvas is one surface with two views:
 //!
-//! - `OneCanvas`: the waveform stack keeps the whole window; the other "tracks" become rows
-//!   inside each line. Nothing competes with the multi-line fit.
-//! - `Strips`: the video-editor shape the author imagined. Tracks are strips stacked above a
-//!   single-line canvas, each with a header on the left. The strips need one line, so the
-//!   multi-line fit is off and the canvas pans horizontally — a horizontal offset the stacked
-//!   model does not have.
-//! - `Ateliers`: marking and transcription are modes. The marking atelier is the canvas; the
-//!   transcription atelier gives the height to a notes document and keeps the canvas as a strip,
-//!   with a minibuffer at the bottom for commands.
+//! - `Fit` — the whole piece as stacked lines at one global time scale (ticket 08). This is the
+//!   default and the only view that shows the piece whole.
+//! - `Detail` — one line with a free horizontal window: the wheel pans, `ctrl+wheel` zooms. It
+//!   is what "mono-line" means here, and the only thing it adds over `Fit` at a large line
+//!   height is that the window can be narrower than the piece. Without a horizontal offset the
+//!   two views would be the same canvas at different zoom.
 //!
-//! Demo content (chords, notes) is generated, like the structure and the marks: the prototype
-//! judges a layout, not a project file.
+//! Around the canvas: the tracks. There is no separate track area. In both views the extra
+//! tracks are rows **inside each line** — a chord row above the waveform, a spectrum row below
+//! it — because a strip above a stacked canvas cannot stay aligned with it. The structure keeps
+//! living inside the block where ticket 08 put it.
+//!
+//! The document is a **panel**, not a mode: a right-hand split, or a bottom split, that holds
+//! the written form of the piece — one block per part, its chords at their free timecodes, its
+//! notes — while the order the parts are played in sits in the margin. The panel is where a
+//! marks or structure editor will live (ticket 16); the mode version of the same idea, an
+//! atelier that replaces the canvas, is what this pass dropped.
+//!
+//! Demo content (chords, notes) is generated: the prototype judges a layout, not a project file.
 
 use super::*;
 
 // ------------------------------------------------------------------ arrangement
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Layout {
-    OneCanvas,
-    Strips,
-    Ateliers,
+pub enum Canvas {
+    Fit,
+    Detail,
 }
 
-impl Layout {
-    pub fn all() -> [Layout; 3] {
-        [Layout::OneCanvas, Layout::Strips, Layout::Ateliers]
+impl Canvas {
+    pub fn all() -> [Canvas; 2] {
+        [Canvas::Fit, Canvas::Detail]
     }
 
     pub fn label(self) -> &'static str {
         match self {
-            Layout::OneCanvas => "One canvas",
-            Layout::Strips => "Track strips",
-            Layout::Ateliers => "Ateliers",
+            Canvas::Fit => "Fit piece",
+            Canvas::Detail => "Mono-line",
         }
     }
 
     pub fn hint(self) -> &'static str {
         match self {
-            Layout::OneCanvas => {
-                "The waveform stack keeps the window; the other tracks are rows inside each line."
+            Canvas::Fit => {
+                "The whole piece as stacked lines at one time scale, the ticket 08 view. \n\
+                 Use it for the overview and for any work that keeps the piece in sight."
             }
-            Layout::Strips => {
-                "Structure, chords, waveform, marks and spectrum as strips above one line, each \
-                 with a header. Needs one line, so it pans horizontally."
-            }
-            Layout::Ateliers => {
-                "Marking and transcription are modes: the canvas for one, a notes document for the \
-                 other, a minibuffer for commands."
+            Canvas::Detail => {
+                "One line with a free window: the wheel pans horizontally, ctrl+wheel zooms. \n\
+                 The window follows the playhead; nothing wraps, so a long piece is a window."
             }
         }
     }
 }
 
+/// Where the written form lives. `Off` is there to measure what the panel costs.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Atelier {
-    Marking,
-    Transcription,
+pub enum DocPanel {
+    Off,
+    Right,
+    Bottom,
 }
 
-impl Atelier {
-    pub fn all() -> [Atelier; 2] {
-        [Atelier::Marking, Atelier::Transcription]
+impl DocPanel {
+    pub fn all() -> [DocPanel; 3] {
+        [DocPanel::Off, DocPanel::Right, DocPanel::Bottom]
     }
 
     pub fn label(self) -> &'static str {
         match self {
-            Atelier::Marking => "Balisage",
-            Atelier::Transcription => "Transcription",
+            DocPanel::Off => "off",
+            DocPanel::Right => "right",
+            DocPanel::Bottom => "bottom",
         }
     }
 
     pub fn hint(self) -> &'static str {
         match self {
-            Atelier::Marking => "Parts, marks, loop and selection: the canvas has the height.",
-            Atelier::Transcription => {
-                "The canvas becomes a strip, the notes document takes the height, the minibuffer \
-                 takes the commands."
+            DocPanel::Off => "The canvas alone, for the baseline.",
+            DocPanel::Right => {
+                "A right-hand split: the piece keeps its width, the document takes the height \
+                 beside it. The shape a marks or structure editor can reuse."
+            }
+            DocPanel::Bottom => {
+                "A bottom split: the piece keeps the height, the document gets long lines and \
+                 little of them."
             }
         }
     }
 }
 
-/// Window sizes the arrangements are judged at. A 13-inch laptop is the constraint the ticket
-/// names; the multi-line waveform wants height, so the small preset is the real test.
+/// Window sizes the views are judged at. The multi-line waveform wants height, so the small
+/// preset is the actual test.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Screen {
     Wide,
@@ -117,65 +125,55 @@ impl Screen {
     }
 }
 
-// ------------------------------------------------------------------ tracks
+// ------------------------------------------------------------------ rows
 
-/// Which rows exist in the workspace, and how tall each one is. Both arrangements that show
-/// tracks read this; the third (Ateliers) ignores it and re-lays out instead.
+/// Which rows live inside each line. A row costs its height on every line at once, so the two
+/// are off by default and turned on to be judged.
 #[derive(Clone, Copy, Debug)]
 pub struct Tracks {
     pub chords: bool,
     pub spectrum: bool,
-    pub marks_lane: bool,
-    pub headers: bool,
-    pub structure_h: f32,
     pub chord_h: f32,
-    pub marks_h: f32,
     pub spectrum_h: f32,
 }
 
 impl Default for Tracks {
     fn default() -> Self {
         Self {
-            // Off by default: without it the window is exactly what ticket 08 left, so that
-            // prototype's screenshots still describe this build.
             chords: false,
             spectrum: false,
-            marks_lane: false,
-            headers: true,
-            structure_h: 22.0,
             chord_h: 16.0,
-            marks_h: 11.0,
-            spectrum_h: 64.0,
+            spectrum_h: 56.0,
         }
     }
 }
 
 impl Tracks {
     /// Rows the canvas has to reserve above the waveform inside each line.
-    pub fn per_line_top(&self, layout: Layout) -> f32 {
-        if layout != Layout::OneCanvas {
-            return 0.0;
-        }
+    pub fn per_line_top(&self) -> f32 {
         if self.chords { self.chord_h } else { 0.0 }
+    }
+
+    /// Rows below the waveform: the spectrum is capped, left free it eats the waveform it is
+    /// supposed to help read.
+    pub fn per_line_bottom(&self, line_height: f32) -> f32 {
+        if self.spectrum {
+            self.spectrum_h.min(line_height * 0.4)
+        } else {
+            0.0
+        }
     }
 }
 
 // ------------------------------------------------------------------ demo content
 
-pub struct Chord {
-    pub start: f64,
-    pub end: f64,
-    pub label: String,
-}
-
+/// A note of the written form: anchored on a part, not on an occurrence, so the same A carries
+/// the same note every time it comes round.
 pub struct NoteEntry {
-    pub time: f64,
-    pub part: String,
-    pub chord: String,
+    pub part: usize,
+    pub offset: f64,
     pub text: String,
 }
-
-const CHORDS: [&str; 8] = ["Cmaj7", "Dm7", "G7", "Em7", "A7", "Fmaj7", "Bm7♭5", "E7♭9"];
 
 const NOTE_TEXTS: [&str; 6] = [
     "melody: the 9th, held over the bar",
@@ -193,61 +191,22 @@ fn hash(a: usize, b: usize) -> u32 {
     h ^ (h >> 16)
 }
 
-pub fn demo_chords(structure: &Structure) -> Vec<Chord> {
-    let mut chords = Vec::new();
-    for (index, occurrence) in structure.occurrences.iter().enumerate() {
-        if structure.is_ignored(index) {
-            continue;
-        }
-        let start = occurrence.start;
-        let end = structure.end_of(index);
-        let mut t = start;
-        let mut step = 0;
-        while t < end - 0.2 {
-            let next = (t + 2.0).min(end);
-            let pick = (hash(occurrence.part, step) as usize) % CHORDS.len();
-            chords.push(Chord {
-                start: t,
-                end: next,
-                label: CHORDS[pick].to_owned(),
-            });
-            t = next;
-            step += 1;
-        }
-    }
-    chords
-}
-
-pub fn demo_notes(structure: &Structure, chords: &[Chord]) -> Vec<NoteEntry> {
+pub fn demo_notes(structure: &Structure) -> Vec<NoteEntry> {
     let mut notes = Vec::new();
-    for (index, occurrence) in structure.occurrences.iter().enumerate() {
-        if structure.is_ignored(index) {
+    for (index, part) in structure.parts.iter().enumerate() {
+        if part.name == "Ignored" || part.nominal < 3.0 {
             continue;
         }
-        let start = occurrence.start;
-        let end = structure.end_of(index);
-        let span = end - start;
-        if span < 3.0 {
-            continue;
-        }
-        let count = ((span / 8.0) as usize).clamp(1, 3);
+        let count = ((part.nominal / 9.0) as usize).clamp(1, 3);
         for k in 0..count {
-            let fraction = (k as f64 + 0.5) / count as f64;
-            let time = start + span * fraction;
-            let chord = chords
-                .iter()
-                .find(|chord| chord.start <= time && time < chord.end)
-                .map(|chord| chord.label.clone())
-                .unwrap_or_default();
+            let offset = part.nominal * ((k as f64 + 0.37) / count as f64);
             notes.push(NoteEntry {
-                time,
-                part: structure.parts[occurrence.part].name.clone(),
-                chord,
+                part: index,
+                offset: (offset * 10.0).round() / 10.0,
                 text: NOTE_TEXTS[(hash(index, k) as usize) % NOTE_TEXTS.len()].to_owned(),
             });
         }
     }
-    notes.sort_by(|a, b| a.time.partial_cmp(&b.time).expect("finite note times"));
     notes
 }
 
@@ -256,28 +215,32 @@ pub fn demo_notes(structure: &Structure, chords: &[Chord]) -> Vec<NoteEntry> {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Command {
     Fit,
+    Detail,
     ZoomSelection,
     LoopSelection,
     Isolate,
     AddMark,
+    PanelRight,
+    PanelBottom,
+    PanelOff,
     Help,
-    NextLayout,
-    NextAtelier,
     ScreenWide,
     ScreenLaptop13,
     ScreenDense,
 }
 
 impl Command {
-    pub const ALL: [Command; 11] = [
+    pub const ALL: [Command; 13] = [
         Command::Fit,
+        Command::Detail,
         Command::ZoomSelection,
         Command::LoopSelection,
         Command::Isolate,
         Command::AddMark,
+        Command::PanelRight,
+        Command::PanelBottom,
+        Command::PanelOff,
         Command::Help,
-        Command::NextLayout,
-        Command::NextAtelier,
         Command::ScreenWide,
         Command::ScreenLaptop13,
         Command::ScreenDense,
@@ -285,14 +248,16 @@ impl Command {
 
     pub fn label(self) -> &'static str {
         match self {
-            Command::Fit => "Fit piece",
+            Command::Fit => "Canvas: fit the piece",
+            Command::Detail => "Canvas: mono-line window",
             Command::ZoomSelection => "Zoom the selection to one line",
             Command::LoopSelection => "Loop the selection",
             Command::Isolate => "Isolate the selection",
             Command::AddMark => "Add a mark at the playhead",
+            Command::PanelRight => "Panel: document on the right",
+            Command::PanelBottom => "Panel: document at the bottom",
+            Command::PanelOff => "Panel: off",
             Command::Help => "Help",
-            Command::NextLayout => "Next workspace arrangement",
-            Command::NextAtelier => "Next atelier",
             Command::ScreenWide => "Window: 1440×900",
             Command::ScreenLaptop13 => "Window: 13\" 1280×800",
             Command::ScreenDense => "Window: 13\" dense 1024×640",
@@ -301,14 +266,16 @@ impl Command {
 
     pub fn shortcut(self) -> &'static str {
         match self {
-            Command::Fit => "f",
+            Command::Fit => "tab",
+            Command::Detail => "tab",
             Command::ZoomSelection => "z",
             Command::LoopSelection => "l",
             Command::Isolate => "i",
             Command::AddMark => "m",
+            Command::PanelRight => "alt+2",
+            Command::PanelBottom => "alt+3",
+            Command::PanelOff => "alt+1",
             Command::Help => "h",
-            Command::NextLayout => "tab",
-            Command::NextAtelier => "alt+tab",
             Command::ScreenWide | Command::ScreenLaptop13 | Command::ScreenDense => "—",
         }
     }
@@ -317,44 +284,78 @@ impl Command {
 impl Prototype {
     pub fn run_command(&mut self, command: Command, ctx: &egui::Context) {
         match command {
-            Command::Fit => self.fit_to_screen(),
+            Command::Fit => self.set_canvas(Canvas::Fit),
+            Command::Detail => self.set_canvas(Canvas::Detail),
             Command::ZoomSelection => self.zoom_to_range(),
             Command::LoopSelection => self.loop_from_selection(),
             Command::Isolate => self.toggle_isolate(),
             Command::AddMark => self.add_mark(),
+            Command::PanelRight => self.panel = DocPanel::Right,
+            Command::PanelBottom => self.panel = DocPanel::Bottom,
+            Command::PanelOff => self.panel = DocPanel::Off,
             Command::Help => self.show_help = !self.show_help,
-            Command::NextLayout => {
-                let all = Layout::all();
-                let next = all
-                    .iter()
-                    .position(|l| *l == self.layout)
-                    .map(|i| (i + 1) % all.len())
-                    .unwrap_or(0);
-                self.set_layout(all[next]);
-            }
-            Command::NextAtelier => {
-                self.atelier = match self.atelier {
-                    Atelier::Marking => Atelier::Transcription,
-                    Atelier::Transcription => Atelier::Marking,
-                };
-            }
             Command::ScreenWide => apply_screen(ctx, Screen::Wide),
             Command::ScreenLaptop13 => apply_screen(ctx, Screen::Laptop13),
             Command::ScreenDense => apply_screen(ctx, Screen::Dense),
         }
     }
 
-    pub fn set_layout(&mut self, layout: Layout) {
-        self.layout = layout;
-        // The two arrangements that show strips need them on; Ateliers ignores the flags.
-        if layout == Layout::Strips {
-            self.tracks.chords = true;
-            self.tracks.marks_lane = true;
+    pub fn set_canvas(&mut self, canvas: Canvas) {
+        if self.canvas == canvas {
+            return;
         }
+        self.canvas = canvas;
         self.scroll = 0.0;
         self.scroll_shown = 0.0;
         self.scroll_velocity = 0.0;
-        self.opened = false;
+        if canvas == Canvas::Fit {
+            self.opened = false;
+        }
+    }
+
+    /// Chords of one occurrence, in absolute time: each chord holds until the next one, and
+    /// the last holds to the end of the pass. A part shorter than its grid drops the chords
+    /// that fall outside it.
+    pub(super) fn occurrence_chords(&self, index: usize) -> Vec<(f64, f64, &str)> {
+        let occurrence = &self.structure.occurrences[index];
+        let part = &self.structure.parts[occurrence.part];
+        let end = self.structure.end_of(index);
+        let mut chords = Vec::new();
+        for (position, chord) in part.chords.iter().enumerate() {
+            let start = occurrence.start + chord.offset;
+            let stop = part
+                .chords
+                .get(position + 1)
+                .map_or(end, |next| occurrence.start + next.offset)
+                .min(end);
+            if stop > start && start < end {
+                chords.push((start, stop, chord.label.as_str()));
+            }
+        }
+        chords
+    }
+
+    /// Seek to an offset inside a part: the occurrence nearest the playhead, so clicking a note
+    /// in the document lands where the user already is in the piece.
+    fn seek_in_part(&mut self, part: usize, offset: f64) {
+        let playhead = self.session.playhead;
+        let best = self
+            .structure
+            .occurrences
+            .iter()
+            .enumerate()
+            .filter(|(_, occurrence)| occurrence.part == part)
+            .map(|(index, occurrence)| (occurrence.start + offset, index))
+            .min_by(|a, b| {
+                (a.0 - playhead)
+                    .abs()
+                    .partial_cmp(&(b.0 - playhead).abs())
+                    .expect("finite times")
+            });
+        if let Some((time, index)) = best {
+            let time = time.min(self.structure.end_of(index));
+            self.seek(time);
+        }
     }
 }
 
@@ -362,48 +363,38 @@ pub fn apply_screen(ctx: &egui::Context, screen: Screen) {
     ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(screen.size()));
 }
 
-// ------------------------------------------------------------------ frames
+// ------------------------------------------------------------------ the switches
 
 impl Prototype {
-    /// The switches: arrangement, ateliers, tracks, screen. One row, above the prototype
-    /// variables, because it decides what the rest of the window is.
     pub fn workspace_row(&mut self, ui: &mut egui::Ui) {
         let p = self.palette();
         ui.horizontal(|ui| {
             ui.label(egui::RichText::new("WORKSPACE").size(9.0).color(p.text_dim));
             ui.separator();
-            for layout in Layout::all() {
+            ui.label(egui::RichText::new("canvas").size(10.0).color(p.text_dim));
+            for canvas in Canvas::all() {
                 if ui
-                    .selectable_label(self.layout == layout, layout.label())
-                    .on_hover_text(layout.hint())
+                    .selectable_label(self.canvas == canvas, canvas.label())
+                    .on_hover_text(canvas.hint())
                     .clicked()
                 {
-                    self.set_layout(layout);
+                    self.set_canvas(canvas);
                 }
             }
-            if self.layout == Layout::Ateliers {
-                ui.separator();
-                for atelier in Atelier::all() {
-                    if ui
-                        .selectable_label(self.atelier == atelier, atelier.label())
-                        .on_hover_text(atelier.hint())
-                        .clicked()
-                    {
-                        self.atelier = atelier;
-                    }
-                }
-            }
-            if self.layout != Layout::Ateliers {
-                ui.separator();
-                ui.checkbox(&mut self.tracks.chords, "chords")
-                    .on_hover_text(
-                        "A chord row inside each line, or a chord strip above the stack",
-                    );
-                ui.checkbox(&mut self.tracks.marks_lane, "marks lane");
-                ui.checkbox(&mut self.tracks.spectrum, "spectrum")
-                    .on_hover_text("Out of v1; shown only to measure what it would cost in height");
-                if self.layout == Layout::Strips {
-                    ui.checkbox(&mut self.tracks.headers, "headers");
+            ui.separator();
+            ui.checkbox(&mut self.tracks.chords, "chords")
+                .on_hover_text("A chord row above every line, at the timecodes the chords have");
+            ui.checkbox(&mut self.tracks.spectrum, "spectrum")
+                .on_hover_text("Out of v1; shown only to measure what it costs in height");
+            ui.separator();
+            ui.label(egui::RichText::new("panel").size(10.0).color(p.text_dim));
+            for panel in DocPanel::all() {
+                if ui
+                    .selectable_label(self.panel == panel, panel.label())
+                    .on_hover_text(panel.hint())
+                    .clicked()
+                {
+                    self.panel = panel;
                 }
             }
             ui.separator();
@@ -433,165 +424,69 @@ impl Prototype {
         self.palette_query.clear();
         self.palette_cursor = 0;
     }
+}
 
-    // ---------------------------------------------------------- track strips
+// ------------------------------------------------------------------ mono-line canvas
 
-    pub fn strips_frame(&mut self, ui: &mut egui::Ui) {
+impl Prototype {
+    /// One line, one window. The wheel pans the window horizontally — the horizontal offset the
+    /// stacked model does not have — and `ctrl+wheel` zooms it around the pointer.
+    pub fn detail_canvas(&mut self, ui: &mut egui::Ui) {
         let p = self.palette();
-        self.rail(ui);
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(p.bg))
             .show(ui, |ui| {
-                // Leave the hint bar its strip: the last track must not run under it.
                 let available = ui.available_rect_before_wrap();
-                let full = Rect::from_min_max(
+                // Leave the hint bar its strip: the canvas must not run under it.
+                let rect = Rect::from_min_max(
                     available.min,
                     pos2(
                         available.right(),
-                        (available.bottom() - 34.0).max(available.top() + 120.0),
+                        (available.bottom() - 34.0).max(available.top() + 80.0),
                     ),
                 );
-                let header_w = if self.tracks.headers { 152.0 } else { 0.0 };
-                let ruler_h = 17.0;
-                let lane_heights = self
-                    .layers
-                    .iter()
-                    .filter(|layer| layer.visible && self.tracks.marks_lane)
-                    .count() as f32
-                    * self.tracks.marks_h;
-                let bottom_h = lane_heights
-                    + if self.tracks.spectrum {
-                        self.tracks.spectrum_h
-                    } else {
-                        0.0
-                    };
-                // Rows top to bottom: ruler, structure, chords, waveform, marks lanes, spectrum.
-                let mut y = full.top();
-                let ruler = Rect::from_min_size(pos2(full.left(), y), vec2(full.width(), ruler_h));
-                y += ruler_h;
-                let structure = Some({
-                    let rect = Rect::from_min_size(
-                        pos2(full.left() + header_w, y),
-                        vec2(full.width() - header_w, self.tracks.structure_h),
-                    );
-                    y += self.tracks.structure_h;
-                    rect
-                });
-                let chords = Some({
-                    let rect = Rect::from_min_size(
-                        pos2(full.left() + header_w, y),
-                        vec2(full.width() - header_w, self.tracks.chord_h),
-                    );
-                    y += self.tracks.chord_h;
-                    rect
-                });
-                let wave_height = (full.bottom() - y - bottom_h).max(72.0);
-                let wave = Rect::from_min_size(
-                    pos2(full.left() + header_w, y),
-                    vec2(full.width() - header_w, wave_height),
-                );
-                y += wave_height;
-                let mut lanes: Vec<(usize, Rect)> = Vec::new();
-                if self.tracks.marks_lane {
-                    for (index, layer) in self.layers.iter().enumerate() {
-                        if !layer.visible {
-                            continue;
-                        }
-                        let rect = Rect::from_min_size(
-                            pos2(full.left() + header_w, y),
-                            vec2(wave.width(), self.tracks.marks_h),
-                        );
-                        lanes.push((index, rect));
-                        y += self.tracks.marks_h;
-                    }
-                }
-                let spectrum = if self.tracks.spectrum {
-                    let rect = Rect::from_min_size(
-                        pos2(full.left() + header_w, y),
-                        vec2(wave.width(), self.tracks.spectrum_h),
-                    );
-                    Some(rect)
-                } else {
-                    None
-                };
-
-                // One line = a window of the region; the strips are drawn on the same axis.
                 let (region_start, region_end) = self.region();
                 let region_span = (region_end - region_start).max(1e-3);
                 self.clamp_zoom();
-                let wave_left = wave.left() + self.gutter();
-                let usable = (wave.right() - wave_left).max(1.0);
+                let wave_left = rect.left() + self.gutter();
+                let usable = (rect.right() - wave_left).max(1.0);
+                // A screenshot uses the canvas size of the frame it captures.
+                if let Some(span) = self.capture_span.filter(|span| *span > 0.0) {
+                    self.zoom = usable / span as f32;
+                }
                 let window = ((usable / self.zoom.max(1e-3)) as f64).min(region_span);
                 let max_offset = (region_span - window).max(0.0);
-                self.strip_offset = self.strip_offset.clamp(0.0, max_offset);
-                let start = region_start + self.strip_offset;
+                self.detail_offset = self.detail_offset.clamp(0.0, max_offset);
+                let start = region_start + self.detail_offset;
                 let line = layout::Line {
                     start,
                     end: start + window,
                     occurrence: self.structure.occurrence_at(start),
                 };
-                self.line_height = wave.height();
+                self.line_height = rect.height();
                 let view = View {
-                    wave: Rect::from_min_max(pos2(wave_left, wave.top()), wave.max),
+                    wave: Rect::from_min_max(pos2(wave_left, rect.top()), rect.max),
                     lines: vec![line],
                     line_height: self.line_height,
                     scroll: 0.0,
                     zoom: self.zoom,
                 };
-                let painter = ui.painter_at(full);
-                painter.rect_filled(full, 0.0, p.bg);
-
-                self.paint_headers(
-                    &painter, full, header_w, &structure, &chords, &lanes, spectrum,
-                );
-                self.paint_ruler(&painter, ruler, wave_left, &line, usable);
-                if let Some(rect) = structure {
-                    self.paint_parts_strip(&painter, rect, &line);
-                }
-                if let Some(rect) = chords {
-                    self.paint_chords_strip(&painter, rect, &line);
-                }
-                for (index, rect) in &lanes {
-                    self.paint_marks_lane(&painter, *rect, *index, &line);
-                }
-                if let Some(rect) = spectrum {
-                    self.paint_spectrum(&painter, rect, &line, self.zoom, true);
-                }
-
-                // The canvas: same interaction as the other arrangements, on one line.
                 let response = ui.interact(
-                    wave,
-                    ui.scope_id().with("strip-canvas"),
+                    rect,
+                    ui.scope_id().with("detail-canvas"),
                     Sense::click_and_drag(),
                 );
-                self.canvas_rect = wave;
-                self.canvas_width = (wave.width() - self.gutter()).max(1.0);
-                self.canvas_height = wave.height();
-                self.strips_wheel(ui, response.hovered(), wave);
+                self.canvas_rect = rect;
+                self.canvas_width = usable;
+                self.canvas_height = rect.height();
+                ui.painter().rect_filled(rect, 0.0, p.bg);
+                self.detail_wheel(ui, response.hovered(), rect);
                 self.wave_input(&response, &view);
-                self.paint_waveform(ui, wave, &view);
-
-                // The strips obey the same wheel and drag as the canvas, not the other way.
-                let strip_hit = ui.input(|i| i.pointer.hover_pos()).is_some_and(|pos| {
-                    structure.is_some_and(|rect| rect.contains(pos))
-                        || chords.is_some_and(|rect| rect.contains(pos))
-                        || lanes.iter().any(|(_, rect)| rect.contains(pos))
-                        || spectrum.is_some_and(|rect| rect.contains(pos))
-                        || ruler.contains(pos)
-                });
-                if strip_hit && ui.input(|i| i.pointer.primary_clicked()) {
-                    // Clicking any strip seeks: the strips are one axis with the canvas.
-                    if let Some(pos) = ui.input(|i| i.pointer.hover_pos()) {
-                        let t = layout::x_to_time(pos.x - wave_left, &line, self.zoom);
-                        self.seek(t);
-                    }
-                }
+                self.paint_waveform(ui, rect, &view);
             });
     }
 
-    /// The strips have no vertical scroll to give the wheel, so the wheel pans the window and
-    /// ctrl+wheel zooms it. This is the horizontal offset the stacked model does not have.
-    fn strips_wheel(&mut self, ui: &egui::Ui, hovered: bool, rect: Rect) {
+    fn detail_wheel(&mut self, ui: &egui::Ui, hovered: bool, rect: Rect) {
         if !hovered {
             return;
         }
@@ -623,12 +518,15 @@ impl Prototype {
         let (region_start, region_end) = self.region();
         let region_span = (region_end - region_start).max(1e-3);
         let usable = (rect.width() - self.gutter()).max(1.0);
+        let pointer = ui.input(|i| i.pointer.hover_pos());
         if ctrl || ctrl_scroll != 0.0 {
-            // The pointer is over one instant: keep it under the pointer when the zoom changes.
-            let anchor = ui.input(|i| i.pointer.hover_pos()).map(|pos| {
-                let before = self.strip_offset
-                    + f64::from((pos.x - rect.left() - self.gutter()).max(0.0) / self.zoom);
-                (pos.x, before)
+            let anchor = pointer.map(|pos| {
+                (
+                    pos.x,
+                    self.detail_offset
+                        + f64::from((pos.x - rect.left() - self.gutter()).max(0.0))
+                            / f64::from(self.zoom.max(1e-3)),
+                )
             });
             let factor = if ctrl_scroll != 0.0 {
                 (ctrl_scroll * 0.002).exp()
@@ -639,124 +537,35 @@ impl Prototype {
             self.clamp_zoom();
             if let Some((x, time)) = anchor {
                 let window = ((usable / self.zoom.max(1e-3)) as f64).min(region_span);
-                self.strip_offset = (time
-                    - f64::from((x - rect.left() - self.gutter()).max(0.0)) / f64::from(self.zoom))
+                self.detail_offset = (time
+                    - f64::from((x - rect.left() - self.gutter()).max(0.0))
+                        / f64::from(self.zoom.max(1e-3)))
                 .clamp(0.0, (region_span - window).max(0.0));
             }
             ui.ctx().request_repaint();
         } else if scroll != 0.0 {
             let window = ((usable / self.zoom.max(1e-3)) as f64).min(region_span);
             let step = f64::from(scroll) / f64::from(self.zoom.max(1e-3)) * 0.5;
-            self.strip_offset =
-                (self.strip_offset - step).clamp(0.0, (region_span - window).max(0.0));
+            self.detail_offset =
+                (self.detail_offset - step).clamp(0.0, (region_span - window).max(0.0));
             self.follow_playhead = false;
             ui.ctx().request_repaint();
         }
     }
+}
 
-    #[allow(clippy::too_many_arguments)]
-    fn paint_headers(
-        &self,
-        painter: &egui::Painter,
-        full: Rect,
-        header_w: f32,
-        structure: &Option<Rect>,
-        chords: &Option<Rect>,
-        lanes: &[(usize, Rect)],
-        spectrum: Option<Rect>,
-    ) {
-        let p = self.palette();
-        if header_w <= 0.0 {
-            return;
-        }
-        let column = Rect::from_min_size(full.min, vec2(header_w, full.height()));
-        painter.rect_filled(column, 0.0, p.panel);
-        painter.line_segment(
-            [
-                pos2(column.right(), full.top()),
-                pos2(column.right(), full.bottom()),
-            ],
-            Stroke::new(1.0, p.line_edge),
-        );
-        let row = |rect: Rect, label: &str, dim: bool| {
-            painter.text(
-                pos2(column.left() + 10.0, rect.center().y),
-                Align2::LEFT_CENTER,
-                label,
-                FontId::proportional(10.5),
-                if dim { p.text_dim } else { p.text },
-            );
-        };
-        if let Some(rect) = structure {
-            row(*rect, "Structure", false);
-        }
-        if let Some(rect) = chords {
-            row(*rect, "Chords", false);
-        }
-        row(
-            Rect::from_min_max(
-                pos2(
-                    full.left(),
-                    structure.map_or(full.top() + 17.0, |r| r.top()),
-                ),
-                pos2(
-                    full.left(),
-                    lanes.first().map_or(full.bottom(), |(_, r)| r.top()),
-                ),
-            ),
-            "Waveform",
-            false,
-        );
-        for (index, rect) in lanes {
-            row(*rect, &self.layers[*index].name, false);
-        }
-        if let Some(rect) = spectrum {
-            row(rect, "Spectrum", true);
-        }
-        painter.text(
-            pos2(full.left() + 10.0, full.top() + 8.0),
-            Align2::LEFT_CENTER,
-            "one line · wheel pans",
-            FontId::proportional(9.0),
-            p.text_dim,
-        );
-    }
+// ------------------------------------------------------------------ rows of a line
 
-    fn paint_ruler(
+impl Prototype {
+    /// The chord row of one line. Labels sit at the attack and a hairline under them carries to
+    /// the next attack, because a chord holds until the next one and the attacks are free.
+    pub(super) fn paint_chord_row(
         &self,
         painter: &egui::Painter,
         rect: Rect,
-        left: f32,
         line: &Line,
-        usable: f32,
+        zoom: f32,
     ) {
-        let p = self.palette();
-        painter.rect_filled(rect, 0.0, p.panel);
-        let step_seconds = [0.5, 1.0, 2.0, 5.0, 10.0, 15.0, 30.0, 60.0, 120.0]
-            .into_iter()
-            .find(|step| f64::from(usable) / f64::from(self.zoom) / step <= 12.0)
-            .unwrap_or(240.0);
-        let mut t = (line.start / step_seconds).ceil() * step_seconds;
-        while t < line.end {
-            let x = left + layout::time_to_x(t, line, self.zoom);
-            if x >= left && x <= rect.right() {
-                painter.line_segment(
-                    [pos2(x, rect.top()), pos2(x, rect.bottom())],
-                    Stroke::new(1.0, p.line_edge),
-                );
-                painter.text(
-                    pos2(x + 3.0, rect.center().y),
-                    Align2::LEFT_CENTER,
-                    layout::timecode(t),
-                    FontId::monospace(8.5),
-                    p.text_dim,
-                );
-            }
-            t += step_seconds;
-        }
-    }
-
-    fn paint_parts_strip(&self, painter: &egui::Painter, rect: Rect, line: &Line) {
         let p = self.palette();
         painter.rect_filled(rect, 0.0, p.surface);
         let first = self
@@ -769,112 +578,50 @@ impl Prototype {
             if occurrence.start >= line.end {
                 break;
             }
-            let lo = occurrence.start.max(line.start);
-            let hi = self.structure.end_of(index).min(line.end);
-            if hi <= lo {
-                continue;
-            }
-            let x1 = rect.left() + layout::time_to_x(lo, line, self.zoom);
-            let x2 = rect.left() + layout::time_to_x(hi, line, self.zoom);
-            let colour = self.structure.color_of(index);
-            let ignored = self.structure.is_ignored(index);
-            painter.rect_filled(
-                Rect::from_min_max(
-                    pos2(x1 + 1.0, rect.top() + 1.0),
-                    pos2((x2 - 1.0).max(x1 + 2.0), rect.bottom() - 1.0),
-                ),
-                CornerRadius::same(2),
-                if ignored { alpha(colour, 120) } else { colour },
-            );
-            let name = &self.structure.parts[occurrence.part].name;
-            if x2 - x1 > 30.0 {
-                painter.text(
-                    pos2(x1 + 6.0, rect.center().y),
-                    Align2::LEFT_CENTER,
-                    name,
-                    FontId::proportional(10.0),
-                    contrasting_text(colour),
+            for (start, stop, label) in self.occurrence_chords(index) {
+                if stop <= line.start || start >= line.end {
+                    continue;
+                }
+                let lo = start.max(line.start);
+                let hi = stop.min(line.end);
+                let x1 = rect.left() + layout::time_to_x(lo, line, zoom);
+                let x2 = rect.left() + layout::time_to_x(hi, line, zoom);
+                let baseline = rect.bottom() - 2.0;
+                painter.line_segment(
+                    [pos2(x1 + 1.0, baseline), pos2(x2 - 1.0, baseline)],
+                    Stroke::new(1.0, alpha(p.text_dim, 110)),
                 );
+                if x2 - x1 > 18.0 {
+                    painter.text(
+                        pos2(x1 + 3.0, rect.top() + 1.0),
+                        Align2::LEFT_TOP,
+                        label,
+                        FontId::monospace(8.5),
+                        alpha(p.text, 225),
+                    );
+                }
             }
         }
     }
 
-    fn paint_chords_strip(&self, painter: &egui::Painter, rect: Rect, line: &Line) {
-        let p = self.palette();
-        painter.rect_filled(rect, 0.0, p.panel);
-        for chord in &self.chords {
-            if chord.end <= line.start || chord.start >= line.end {
-                continue;
-            }
-            let lo = chord.start.max(line.start);
-            let hi = chord.end.min(line.end);
-            let x1 = rect.left() + layout::time_to_x(lo, line, self.zoom);
-            let x2 = rect.left() + layout::time_to_x(hi, line, self.zoom);
-            painter.line_segment(
-                [pos2(x1, rect.top() + 1.0), pos2(x1, rect.bottom() - 1.0)],
-                Stroke::new(1.0, p.line_edge),
-            );
-            if x2 - x1 > 22.0 {
-                painter.text(
-                    pos2(x1 + 4.0, rect.center().y),
-                    Align2::LEFT_CENTER,
-                    &chord.label,
-                    FontId::monospace(9.0),
-                    p.text,
-                );
-            }
-        }
-    }
-
-    fn paint_marks_lane(
-        &self,
-        painter: &egui::Painter,
-        rect: Rect,
-        layer_index: usize,
-        line: &Line,
-    ) {
-        let p = self.palette();
-        let layer = &self.layers[layer_index];
-        painter.rect_filled(rect, 0.0, p.panel);
-        painter.line_segment(
-            [
-                pos2(rect.left(), rect.bottom()),
-                pos2(rect.right(), rect.bottom()),
-            ],
-            Stroke::new(1.0, p.line_edge),
-        );
-        let y = rect.center().y;
-        painter.line_segment(
-            [pos2(rect.left(), y), pos2(rect.right(), y)],
-            Stroke::new(1.0, alpha(layer.color, 60)),
-        );
-        for mark in &layer.marks {
-            if *mark < line.start || *mark >= line.end {
-                continue;
-            }
-            let x = rect.left() + layout::time_to_x(*mark, line, self.zoom);
-            painter.circle_filled(pos2(x, y), 2.6, layer.color);
-        }
-    }
-
+    /// A fake spectrogram: out of v1, drawn only so its height can be judged. Muted on purpose —
+    /// it must not compete with the waveform it sits under.
     pub(super) fn paint_spectrum(
         &self,
         painter: &egui::Painter,
         rect: Rect,
         line: &Line,
         zoom: f32,
-        label: bool,
     ) {
         let p = self.palette();
         painter.rect_filled(rect, 0.0, p.surface);
         let step = 3.0;
         let mut x = rect.left();
         while x < rect.right() {
-            let t = layout::x_to_time(x - rect.left(), line, zoom);
+            let t = layout::x_to_time(x - rect.left(), line, zoom).max(0.0);
             for band in 0..4 {
-                let noise = (hash((t * 2.0).max(0.0) as usize, band) % 1000) as f32 / 1000.0;
+                let noise = (hash((t * 2.0) as usize, band) % 1000) as f32 / 1000.0;
                 let y = rect.bottom() - (0.08 + 0.84 * noise) * rect.height();
-                // A muted ramp: the spectrum is a later concern, drawn only to be measured.
                 let colour = Color32::from_rgb(
                     (26.0 + 90.0 * noise) as u8,
                     (46.0 + 100.0 * (1.0 - noise)) as u8,
@@ -884,213 +631,217 @@ impl Prototype {
             }
             x += step;
         }
-        if label {
-            painter.text(
-                pos2(rect.left() + 4.0, rect.top() + 2.0),
-                Align2::LEFT_TOP,
-                "fake spectrogram — out of v1, shown for its height",
-                FontId::proportional(8.5),
-                p.text_dim,
-            );
-        }
     }
+}
 
-    // ---------------------------------------------------------- ateliers
+// ------------------------------------------------------------------ document panel
 
-    pub fn ateliers_frame(&mut self, ui: &mut egui::Ui) {
+impl Prototype {
+    pub fn document_panel(&mut self, ui: &mut egui::Ui) {
         let p = self.palette();
-        self.rail(ui);
-        match self.atelier {
-            Atelier::Marking => {
-                egui::CentralPanel::default()
-                    .frame(egui::Frame::new().fill(p.bg))
-                    .show(ui, |ui| self.waveform(ui));
+        let frame = egui::Frame::new()
+            .fill(p.panel)
+            .inner_margin(egui::Margin::symmetric(10, 8));
+        match self.panel {
+            DocPanel::Off => {}
+            DocPanel::Right => {
+                // A fixed width: content that asks for "all the available width" would otherwise
+                // grow the panel to the whole window and leave the canvas none.
+                egui::Panel::right("document")
+                    .resizable(false)
+                    .exact_size(380.0)
+                    .frame(frame)
+                    .show(ui, |ui| self.document(ui));
             }
-            Atelier::Transcription => {
-                egui::Panel::top("atelier-canvas")
-                    .resizable(true)
-                    .default_size(210.0)
-                    .min_size(96.0)
-                    .frame(egui::Frame::new().fill(p.bg))
-                    .show(ui, |ui| self.waveform(ui));
-                egui::Panel::bottom("minibuffer")
-                    .exact_size(30.0)
-                    .frame(
-                        egui::Frame::new()
-                            .fill(p.panel)
-                            .inner_margin(egui::Margin::symmetric(10, 5)),
-                    )
-                    .show(ui, |ui| self.minibuffer(ui));
-                egui::CentralPanel::default()
-                    .frame(
-                        egui::Frame::new()
-                            .fill(p.bg)
-                            .inner_margin(egui::Margin::symmetric(14, 8)),
-                    )
-                    .show(ui, |ui| self.notes_document(ui));
+            DocPanel::Bottom => {
+                egui::Panel::bottom("document")
+                    .resizable(false)
+                    .exact_size(240.0)
+                    .frame(frame)
+                    .show(ui, |ui| self.document(ui));
             }
         }
     }
 
-    fn notes_document(&mut self, ui: &mut egui::Ui) {
+    /// The written form: one block per part, with the order the parts are played in in the
+    /// margin. The structure is the arrangement, the parts are the music.
+    fn document(&mut self, ui: &mut egui::Ui) {
         let p = self.palette();
         ui.horizontal(|ui| {
-            ui.label(egui::RichText::new("NOTES").size(9.0).color(p.text_dim));
+            ui.label(
+                egui::RichText::new("WRITTEN FORM")
+                    .size(9.0)
+                    .color(p.text_dim),
+            );
             ui.separator();
             ui.label(
                 egui::RichText::new(format!(
-                    "{} entries · the notes follow the structure, none is stored",
-                    self.notes.len()
+                    "{} parts · {} passes · generated, nothing is stored",
+                    self.structure.parts.len(),
+                    self.structure.occurrences.len()
                 ))
                 .size(10.0)
                 .color(p.text_dim),
             );
         });
-        ui.separator();
-        egui::ScrollArea::vertical()
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
-                let count = self.notes.len();
-                let mut seek_to = None;
-                for index in 0..count {
-                    let (time, part, chord, text) = {
-                        let note = &self.notes[index];
-                        (
-                            note.time,
-                            note.part.clone(),
-                            note.chord.clone(),
-                            note.text.clone(),
-                        )
-                    };
-                    let near = self
-                        .session
-                        .selection
-                        .is_some_and(|(a, b)| time >= a && time <= b);
-                    let playing = time <= self.session.playhead
-                        && self
-                            .notes
-                            .get(index + 1)
-                            .is_none_or(|next| self.session.playhead < next.time);
-                    let mut rich = egui::RichText::new(format!(
-                        "{:>7}   {:<6} {:<7} {}",
-                        layout::timecode(time),
-                        part,
-                        chord,
-                        text
-                    ))
-                    .size(11.0)
-                    .monospace();
-                    if playing {
-                        rich = rich.color(p.playhead).strong();
-                    } else if near {
-                        rich = rich.color(p.loop_colour);
-                    } else {
-                        rich = rich.color(p.text);
-                    }
-                    let label = ui.add(egui::Label::new(rich).sense(Sense::click()));
-                    if label.clicked() {
-                        seek_to = Some(time);
-                    }
-                }
-                if let Some(time) = seek_to {
-                    self.seek(time);
-                }
+        ui.add_space(4.0);
+        // Two fixed columns rather than nested panels: a nested `Panel` claims space from the
+        // window, not from this panel, and a scroll area that asks for all the width in an
+        // unbounded row makes the whole panel wide. Both mistakes ate the canvas.
+        let height = ui.available_height();
+        ui.horizontal_top(|ui| {
+            let margin = vec2(84.0, height);
+            ui.allocate_ui_with_layout(margin, egui::Layout::top_down(egui::Align::LEFT), |ui| {
+                self.occurrence_margin(ui)
             });
-    }
-
-    /// A chord row inside one line: the labels sit at the instant they start, the way a chord
-    /// chart reads over the bar, and they are clipped to the line like everything else.
-    pub(super) fn paint_chord_row(
-        &self,
-        painter: &egui::Painter,
-        rect: Rect,
-        line: &Line,
-        zoom: f32,
-    ) {
-        let p = self.palette();
-        painter.rect_filled(rect, 0.0, p.surface);
-        painter.line_segment(
-            [
-                pos2(rect.left(), rect.bottom() - 0.5),
-                pos2(rect.right(), rect.bottom() - 0.5),
-            ],
-            Stroke::new(1.0, alpha(p.line_edge, 160)),
-        );
-        for chord in &self.chords {
-            if chord.end <= line.start || chord.start >= line.end {
-                continue;
-            }
-            let lo = chord.start.max(line.start);
-            let hi = chord.end.min(line.end);
-            let x1 = rect.left() + layout::time_to_x(lo, line, zoom);
-            let x2 = rect.left() + layout::time_to_x(hi, line, zoom);
-            if x2 - x1 > 20.0 {
-                painter.text(
-                    pos2(x1 + 3.0, rect.center().y),
-                    Align2::LEFT_CENTER,
-                    &chord.label,
-                    FontId::monospace(8.5),
-                    alpha(p.text, 220),
-                );
-            }
-        }
-    }
-
-    /// Marks in a row of their own, below the waveform: the active layer only, because a line
-    /// has one row and a stack of layers would need one row each.
-    pub(super) fn paint_marks_row(
-        &self,
-        painter: &egui::Painter,
-        rect: Rect,
-        line: &Line,
-        zoom: f32,
-    ) {
-        let p = self.palette();
-        painter.rect_filled(rect, 0.0, p.surface);
-        let Some(layer) = self.layers.get(self.active_layer) else {
-            return;
-        };
-        let y = rect.center().y;
-        painter.line_segment(
-            [pos2(rect.left(), y), pos2(rect.right(), y)],
-            Stroke::new(1.0, alpha(layer.color, 70)),
-        );
-        for mark in &layer.marks {
-            if *mark < line.start || *mark >= line.end {
-                continue;
-            }
-            let x = rect.left() + layout::time_to_x(*mark, line, zoom);
-            painter.circle_filled(pos2(x, y), 2.4, layer.color);
-        }
-    }
-
-    fn minibuffer(&mut self, ui: &mut egui::Ui) {
-        let p = self.palette();
-        ui.horizontal(|ui| {
-            ui.label(egui::RichText::new(":").size(12.0).color(p.text_dim));
-            let field = ui.add(
-                egui::TextEdit::singleline(&mut self.palette_query)
-                    .hint_text("command — write to filter, enter to run: z loop i m f tab")
-                    .desired_width(340.0)
-                    .text_color(p.text),
-            );
-            if !field.has_focus() && self.palette_query.is_empty() {
-                field.request_focus();
-            }
-            if field.changed() {
-                self.palette_cursor = 0;
-            }
-            let matches = self.matching_commands();
-            if let Some(command) = matches.get(self.palette_cursor) {
-                ui.label(
-                    egui::RichText::new(format!("→ {}", command.label()))
-                        .size(10.0)
-                        .color(p.text),
-                );
-            }
+            ui.separator();
+            let rest = vec2(ui.available_width(), height);
+            ui.allocate_ui_with_layout(rest, egui::Layout::top_down(egui::Align::LEFT), |ui| {
+                egui::ScrollArea::vertical()
+                    .id_salt("written-form")
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| self.part_blocks(ui));
+            });
         });
     }
 
+    /// The execution order, in the margin: one entry per pass, clickable.
+    fn occurrence_margin(&mut self, ui: &mut egui::Ui) {
+        let p = self.palette();
+        let mut seek_to = None;
+        ui.vertical(|ui| {
+            ui.label(egui::RichText::new("ORDER").size(8.5).color(p.text_dim));
+            ui.add_space(2.0);
+            egui::ScrollArea::vertical()
+                .id_salt("order")
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    for (index, occurrence) in self.structure.occurrences.iter().enumerate() {
+                        let part = &self.structure.parts[occurrence.part];
+                        let playing = self.session.playhead >= occurrence.start
+                            && self.session.playhead < self.structure.end_of(index);
+                        let mut rich = egui::RichText::new(format!(
+                            "{}  {}",
+                            layout::timecode(occurrence.start),
+                            part.name
+                        ))
+                        .size(9.5)
+                        .monospace();
+                        rich = if playing {
+                            rich.color(p.text).strong()
+                        } else {
+                            rich.color(part.color)
+                        };
+                        if ui
+                            .add(egui::Label::new(rich).sense(Sense::click()))
+                            .clicked()
+                        {
+                            seek_to = Some(occurrence.start);
+                        }
+                    }
+                });
+        });
+        if let Some(time) = seek_to {
+            self.seek(time);
+        }
+    }
+
+    fn part_blocks(&mut self, ui: &mut egui::Ui) {
+        let p = self.palette();
+        let mut seek_to: Option<(usize, f64)> = None;
+        for (index, part) in self.structure.parts.iter().enumerate() {
+            if part.name == "Ignored" {
+                continue;
+            }
+            let passes = self
+                .structure
+                .occurrences
+                .iter()
+                .filter(|occurrence| occurrence.part == index)
+                .count();
+            if passes == 0 {
+                continue;
+            }
+            // A part of the written form: name, length of one pass, how often it is played.
+            ui.horizontal(|ui| {
+                let (rect, _) = ui.allocate_exact_size(vec2(9.0, 9.0), Sense::hover());
+                ui.painter().rect_filled(rect, 2.0, part.color);
+                ui.label(
+                    egui::RichText::new(&part.name)
+                        .size(11.5)
+                        .strong()
+                        .color(p.text),
+                );
+                ui.label(
+                    egui::RichText::new(format!(
+                        "{:.1} s · {} {}",
+                        part.nominal,
+                        passes,
+                        if passes == 1 { "pass" } else { "passes" }
+                    ))
+                    .size(9.5)
+                    .color(p.text_dim),
+                );
+            });
+            // The chord line of the part, at the timecodes the chords have.
+            if part.chords.is_empty() {
+                ui.label(
+                    egui::RichText::new("no chords")
+                        .size(10.0)
+                        .italics()
+                        .color(p.text_dim),
+                );
+            } else {
+                ui.horizontal_wrapped(|ui| {
+                    for chord in &part.chords {
+                        let label = format!("{} {}", layout::timecode(chord.offset), chord.label);
+                        if ui
+                            .add(
+                                egui::Label::new(
+                                    egui::RichText::new(label)
+                                        .size(10.0)
+                                        .monospace()
+                                        .color(p.text),
+                                )
+                                .sense(Sense::click()),
+                            )
+                            .on_hover_text("Seek to this chord in the pass nearest the playhead")
+                            .clicked()
+                        {
+                            seek_to = Some((index, chord.offset));
+                        }
+                    }
+                });
+            }
+            // The notes of the part, same rule: written once, played every pass.
+            for note in self.notes.iter().filter(|note| note.part == index) {
+                let text = egui::RichText::new(format!(
+                    "{:>7}  {}",
+                    layout::timecode(note.offset),
+                    note.text
+                ))
+                .size(10.5)
+                .color(p.text);
+                if ui
+                    .add(egui::Label::new(text).sense(Sense::click()))
+                    .clicked()
+                {
+                    seek_to = Some((index, note.offset));
+                }
+            }
+            ui.add_space(6.0);
+            ui.separator();
+            ui.add_space(4.0);
+        }
+        if let Some((part, offset)) = seek_to {
+            self.seek_in_part(part, offset);
+        }
+    }
+}
+
+// ------------------------------------------------------------------ command surface
+
+impl Prototype {
     pub fn matching_commands(&self) -> Vec<Command> {
         let query = self.palette_query.trim().to_lowercase();
         Command::ALL
@@ -1099,13 +850,8 @@ impl Prototype {
             .collect()
     }
 
-    /// The command surface. In the strips and the canvas arrangements it is an overlay; in the
-    /// transcription atelier the minibuffer is already there, so it is not drawn twice.
     pub fn command_palette(&mut self, ctx: &egui::Context) {
         if !self.palette_open {
-            return;
-        }
-        if self.layout == Layout::Ateliers && self.atelier == Atelier::Transcription {
             return;
         }
         let p = self.palette();
@@ -1189,7 +935,7 @@ impl Prototype {
         }
     }
 
-    /// Keys the palette and the minibuffer own while they are open: everything else is off.
+    /// Keys the palette owns while it is open: everything else is off.
     pub fn palette_keys(&mut self, ctx: &egui::Context) {
         let matches = self.matching_commands().len();
         ctx.input(|i| {
@@ -1219,13 +965,7 @@ impl Prototype {
                             {
                                 self.palette_cursor = 0;
                                 self.palette_query.clear();
-                                if self.layout == Layout::Ateliers
-                                    && self.atelier == Atelier::Transcription
-                                {
-                                    // The minibuffer stays open for the next command.
-                                } else {
-                                    self.palette_open = false;
-                                }
+                                self.palette_open = false;
                                 self.run_command(command, ctx);
                             }
                         }
@@ -1262,47 +1002,47 @@ mod tests {
     }
 
     #[test]
-    fn the_strips_need_one_line_and_a_horizontal_window() {
-        let mut app = app();
-        app.set_layout(Layout::Strips);
-        app.zoom = 200.0;
-        app.strip_offset = 4.0;
-        let (start, end) = app.region();
-        assert!(end > start);
-        // The window is what the zoom allows, clamped to the region.
-        let span = (1200.0 / app.zoom) as f64;
-        assert!(span < end - start);
-        assert!(app.strip_offset >= 0.0 && app.strip_offset + span <= end - start + 1e-6);
-    }
-
-    #[test]
-    fn the_chord_grid_covers_the_musical_part_of_the_piece() {
+    fn two_passes_of_a_part_share_their_chords_and_their_length() {
         let app = app();
-        let mut covered = 0.0;
-        let mut previous = 0.0;
-        for chord in &app.chords {
-            assert!(chord.end > chord.start);
-            assert!(chord.start >= previous - 1e-9);
-            previous = chord.start;
-            covered += chord.end - chord.start;
+        let passes: Vec<usize> = (0..app.structure.occurrences.len())
+            .filter(|index| app.structure.occurrences[*index].part == model::PART_A)
+            .collect();
+        assert!(passes.len() >= 2, "the demo form repeats A");
+        let first = app.occurrence_chords(passes[0]);
+        let second = app.occurrence_chords(passes[1]);
+        assert_eq!(first.len(), second.len());
+        for (a, b) in first.iter().zip(&second) {
+            // Same offsets, same labels; the absolute times differ by the distance between passes.
+            assert_eq!(a.2, b.2);
         }
-        let ignored: f64 = (0..app.structure.occurrences.len())
-            .filter(|index| app.structure.is_ignored(*index))
-            .map(|index| app.structure.end_of(index) - app.structure.occurrences[index].start)
-            .sum();
-        let musical = app.structure.duration() - ignored;
-        assert!(
-            (covered - musical).abs() < 2.0,
-            "covered {covered} of {musical}"
-        );
+        let length =
+            |index: usize| app.structure.end_of(index) - app.structure.occurrences[index].start;
+        assert!((length(passes[0]) - length(passes[1])).abs() < 1e-9);
     }
 
     #[test]
-    fn the_notes_follow_the_playhead_order() {
+    fn chords_are_entered_at_free_timecodes() {
+        let app = app();
+        let chords = app.occurrence_chords(1);
+        assert!(chords.len() > 2);
+        let on_grid = chords
+            .iter()
+            .filter(|(start, _, _)| {
+                let tenths = (start * 10.0).round();
+                (tenths / 10.0 - start).abs() < 1e-6 && ((tenths as i64) % 20 == 0)
+            })
+            .count();
+        // A regular two-second grid would land every chord on the grid; the generator must not.
+        assert!(on_grid < chords.len() / 2, "chords look gridded");
+    }
+
+    #[test]
+    fn the_notes_belong_to_a_part_not_to_a_pass() {
         let app = app();
         assert!(!app.notes.is_empty());
-        for pair in app.notes.windows(2) {
-            assert!(pair[0].time <= pair[1].time);
+        for note in &app.notes {
+            assert!(note.part < app.structure.parts.len());
+            assert!(note.offset < app.structure.parts[note.part].nominal);
         }
     }
 }

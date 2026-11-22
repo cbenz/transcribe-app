@@ -7,9 +7,22 @@
 
 use egui::Color32;
 
+/// A chord attack, as an offset from the start of its part. Chords are entered at arbitrary
+/// timecodes: there is no grid, no bar, no beat in v1, so nothing here is rounded.
+pub struct Chord {
+    pub offset: f64,
+    pub label: String,
+}
+
 pub struct Part {
     pub name: String,
     pub color: Color32,
+    /// The chords of one pass, shared by every occurrence of the part: the same A has the same
+    /// chords and the same length every time it comes round.
+    pub chords: Vec<Chord>,
+    /// Length of one pass, in seconds. Demo content: without a tempo a part cannot be measured
+    /// in bars.
+    pub nominal: f64,
 }
 
 pub struct Occurrence {
@@ -208,64 +221,108 @@ impl PartPalette {
     }
 }
 
+/// Nominal pass lengths before the piece length is taken into account: a four-minute form.
+const NOMINAL: [f64; 8] = [11.0, 30.0, 30.0, 24.0, 26.0, 28.0, 12.0, 8.0];
+
 pub fn demo_parts() -> Vec<Part> {
     let names = ["Intro", "A", "A'", "B", "C", "D", "Outro", "Ignored"];
     names
         .iter()
         .zip(PartPalette::Muted.colours())
-        .map(|(name, color)| Part {
+        .zip(NOMINAL)
+        .map(|((name, color), nominal)| Part {
             name: (*name).to_owned(),
             color,
+            chords: Vec::new(),
+            nominal,
         })
         .collect()
+}
+
+/// The chords of one pass of a part: irregular attacks, the last one held to the end of the
+/// pass. `seed` only picks the labels, so two occurrences of the same part agree.
+fn assign_chords(parts: &mut [Part], seed: u64) {
+    const VOCABULARY: [&str; 8] = ["Cmaj7", "Dm7", "G7", "Em7", "A7", "Fmaj7", "Bm7♭5", "E7♭9"];
+    let mut rng = Lcg::new(seed ^ 0xc0de);
+    for (index, part) in parts.iter_mut().enumerate() {
+        part.chords.clear();
+        if part.name == "Ignored" {
+            continue;
+        }
+        let mut offset = 0.0;
+        let mut step = 0usize;
+        while offset < part.nominal - 1.0 {
+            // Never on a round grid: 3.4 s, 4.1 s, 6.9 s… a chord falls where the music puts it.
+            let length = 3.8 + rng.unit() * 3.4;
+            let pick = ((index * 5 + step * 3) + (rng.unit() * 3.0) as usize) % VOCABULARY.len();
+            part.chords.push(Chord {
+                offset: (offset * 10.0).round() / 10.0,
+                label: VOCABULARY[pick].to_owned(),
+            });
+            offset += length;
+            step += 1;
+        }
+    }
 }
 
 /// A plausible hour of jazz: an intro, a chorus form with a variation and a bridge, applause
 /// between numbers. Deterministic so screenshots and tests agree.
 pub fn demo_structure(duration: f64, seed: u64) -> Structure {
-    let parts = demo_parts();
-    let mut rng = Lcg::new(seed);
-    // Short pieces get shorter sections, so a three-minute take still shows A B C D and an
-    // outro instead of two long A's.
-    let scale = if duration < 240.0 { 0.55 } else { 1.0 };
+    let mut parts = demo_parts();
+    // One pass is measured in seconds, so a short take gets shorter parts: the form still shows
+    // A, B, C, D and a variation instead of two long A's.
+    let scale = (duration / 260.0).clamp(0.4, 1.0);
+    for part in parts.iter_mut() {
+        part.nominal *= scale;
+    }
+    assign_chords(&mut parts, seed);
+
     let mut occurrences = vec![Occurrence {
         part: INTRO,
         start: 0.0,
     }];
-    let mut t = 11.0 * scale;
+    let mut t = parts[INTRO].nominal;
     let mut step = 0usize;
-    // Reserve the tail for an outro, so the vocabulary has one to show.
-    let outro_len = 12.0 * scale;
-    while t < duration - outro_len {
-        if step % 9 == 8 {
+    // A cycle of the form, played until the piece is nearly out of time, then an outro.
+    const CYCLE: [usize; 8] = [
+        PART_A,
+        PART_A,
+        PART_B,
+        PART_A,
+        PART_C,
+        PART_A_VARIATION,
+        PART_D,
+        PART_A,
+    ];
+    let outro_len = parts[OUTRO].nominal;
+    let ignored_len = parts[IGNORED].nominal;
+    while t < duration {
+        if step > 0 && step.is_multiple_of(9) {
             // Applause between numbers: a part of type Ignored, still tiling.
+            if t + ignored_len + outro_len > duration {
+                break;
+            }
             occurrences.push(Occurrence {
                 part: IGNORED,
                 start: t,
             });
-            t += 6.0 + rng.unit() * 7.0;
-        } else {
-            let part = match step % 8 {
-                2 => PART_B,
-                4 => PART_C,
-                5 => PART_A_VARIATION,
-                6 => PART_D,
-                _ => PART_A,
-            };
-            occurrences.push(Occurrence { part, start: t });
-            let base = if part == PART_B { 24.0 } else { 30.0 };
-            t += (base + rng.unit() * 8.0) * scale;
+            t += ignored_len;
+            step += 1;
+            continue;
         }
+        let part = CYCLE[step % CYCLE.len()];
+        let length = parts[part].nominal;
+        if t + length + outro_len > duration {
+            break;
+        }
+        occurrences.push(Occurrence { part, start: t });
+        t += length;
         step += 1;
     }
-    let outro_start = t.min((duration - 0.5).max(0.0));
-    let previous = occurrences
-        .last()
-        .map_or(0.0, |occurrence| occurrence.start);
-    if outro_start > previous + 0.5 {
+    if t < duration - 0.5 {
         occurrences.push(Occurrence {
             part: OUTRO,
-            start: outro_start,
+            start: t,
         });
     }
     Structure::new(parts, occurrences, duration)

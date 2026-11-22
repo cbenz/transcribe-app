@@ -88,34 +88,57 @@ a musical part. In every set, `Intro` and `Outro` are neutral greys a step behin
 hues, and `Ignored` is further back still: its block is drawn dimmer and its waveform sits under
 a veil of the surface colour, because a part that does not count should not compete for the eye.
 
-## The workspace arrangements
+## The workspace
 
-Issue 09 asks what wins the height, and where the commands live. The `WORKSPACE` row of the top
-bar switches between three arrangements, each with the same canvas, the same session and the same
-file. `tab` cycles them.
+Issue 09 asks what the canvas shares the window with, and where the document lives. The `WORKSPACE`
+row of the top bar holds the switches; `tab` swaps the two canvas views.
 
-| Arrangement | What it does |
+**Two views of one canvas, not two arrangements.**
+
+| View | What it does |
 |---|---|
-| One canvas | The waveform stack keeps the window. The other tracks become rows **inside each line**: a chord row above the waveform, a marks lane and a spectrum strip below it. The structure stays where ticket 08 put it, inside the block. |
-| Track strips | The video-editor shape: Structure, Chords, Waveform, Marks and Spectrum as strips stacked **above one line**, each named in a header column on the left. The wheel pans the window horizontally, `ctrl+wheel` zooms it. |
-| Ateliers | Marking and transcription are **modes**. Balisage is the canvas; Transcription shrinks the canvas to a resizable strip at the top, gives the height to a notes document, and puts a minibuffer at the bottom for commands. |
+| Fit piece | The ticket 08 view: the whole piece as stacked lines at one global time scale. |
+| Mono-line | One line with a free horizontal window: the wheel pans it, `ctrl+wheel` zooms around the pointer, the window follows the playhead when it leaves. |
 
-The switches behind it: `chords`, `marks lane`, `spectrum`, `headers` (all off by default except
-in `Track strips`, which turns chords and the marks lane on). `spectrum` is out of v1 and is only
-there to measure what it would cost in height. The generated chord grid and notes document are
-demo content, like the parts and the marks.
+Mono-line is not a second app: it is the same canvas with one line. The only thing it adds over
+`Fit piece` at a large line height is the **horizontal offset** — the stacked model has none. If
+v1 never pans horizontally, mono-line is a degenerate fit and does not need to exist.
 
-`window` resizes the real window to the sizes the ticket judges: **1440×900**, **13" 1280×800**
-and **13" dense 1024×640**. The multi-line waveform wants height, so the small preset is the
-actual test.
+**Tracks are rows inside each line.** There is no separate track area and no header column: a
+strip above a stacked canvas cannot stay aligned with it, so the extra tracks live in the line
+like the structure already did.
 
-The command surface is a palette (`:`, `ctrl+cmd+k`, or the button in the `WORKSPACE` row) filtered by typing,
-with `↑↓` and `enter`. In the transcription atelier the same filter runs in the minibuffer at the
-bottom of the window, and the field keeps the keyboard, so the single-letter shortcuts are dead
-there until it is dismissed. That is a finding, not a bug: a command surface that is always a
-text field and a canvas driven by single keys do not coexist.
+| Row | What it shows |
+|---|---|
+| chords | a chord row above the waveform, labels at the attack and a hairline carried to the next chord |
+| spectrum | a fake spectrogram *below* the waveform, capped at 40% of the line — out of v1, drawn only to be measured |
 
-Screenshots 24 to 30 cover the three arrangements, the tracks inside a line, and the two ateliers.
+A row costs its height on **every** line at once: at a fixed line height, four rows turn a
+12-line fit into an 8-line fit. Both rows are off by default.
+
+**The document is a panel, not a mode.** `panel` chooses `off`, `right` or `bottom` (fixed width,
+380 px or 240 px); `alt`+`1` `2` `3` from the keyboard. It holds the **written form**: one block
+per part — name, length of one pass, how many passes — with the part's chords at the timecodes
+they have, and its notes. The order the parts are played in sits in the margin, one clickable
+entry per pass. Clicking a chord or a note seeks to that offset in the pass nearest the playhead.
+The panel is where a marks or structure editor goes next (ticket 16); the mode version, an atelier
+that replaces the canvas, was built first and dropped — a document split to the right keeps the
+music in sight.
+
+**The chords belong to the part, not to the pass.** `Part` carries `chords: Vec<Chord>` (an offset
+and a label) and a nominal length, so two passes of A have the same chords and the same length,
+and their attacks are free — 3.4 s, 4.1 s, 6.9 s — because v1 has no tempo, no bar and no beat to
+snap to. The demo notes follow the same rule: written once per part, played at every pass.
+
+`window` resizes the real window to the sizes this is judged at: **1440×900**, **13" 1280×800**
+and **13" dense 1024×640**. The multi-line waveform wants height, so the small preset is the test.
+
+The command surface is a palette (`:`, `ctrl+cmd+k`, or the button in the `WORKSPACE` row) filtered
+by typing, with `↑↓` and `enter`, over the canvas. A minibuffer at the bottom of a document panel
+was built with the mode version and dropped with it: a permanent text field swallows the
+single-letter keys the canvas navigation wants.
+
+Screenshots 24 to 30 cover the two views, the two rows and the panel in both places.
 
 ## Prototype variables
 
@@ -200,7 +223,7 @@ switch. New marks land there.
 
 ## Keys
 
-`tab` next workspace arrangement, `alt`+`tab` ateliers, `:` or `ctrl+cmd+k` the command palette,
+`tab` fit / mono-line, `alt`+`1` `2` `3` the document panel, `:` or `ctrl+cmd+k` the palette,
 `space` play/pause (fake clock), `s` stop, `←/→` seek 1 s (shift: 5 s), `↑/↓` same column on the
 previous/next line, `home/end` start/end of the line (ctrl: of the piece), `n/p` next/previous
 part change, `drag` select (left button only), `double click` select the part under the pointer,
@@ -234,43 +257,50 @@ The verdict belongs to the author and lives in the issue. What the prototype mak
 - Fit to screen with part-aligned lines needs the line height to adapt, otherwise the whole piece
   lands in a fifth of the window.
 
-## What the arrangements show
+## Findings — the workspace (issue 09)
 
-- **Tracks and the multi-line canvas disagree about what a row is.** A strip above the canvas is
-  one row for the whole window; a stacked line is one row per line. The strips arrangement has to
-  give up the multi-line fit to stay aligned, and then it needs a horizontal offset the stacked
-  model does not have. This is the cost the author's video-editor picture hides.
-- **Inside a line, a track costs height on every line at once.** Four rows of tracks at 16–22 px
-  each turn a 12-line fit into an 8-line fit: the piece no longer fits the window at the same
-  line height. Switching `spectrum` on makes the point brutally, even capped at 40% of a line.
-- **What a track needs in v1 is visibility and height, not mute and solo.** There is one audio
-  stream; the waveform, the chords and the structure are views of it, not signals that can be
-  silenced. Mute/solo would mean stems, which v1 does not have.
-- **A command palette and a minibuffer are not the same surface.** The palette is an interruption
-  over the canvas (good for a rare command); the minibuffer is a permanent line at the bottom
-  (good for typing a chord or a note). Neither gives back the single-letter keys the canvas
-  navigation wants while it holds the keyboard.
-- **The chords want to be read where the music is.** In the one-canvas arrangement the chord row
-  sits above each line and moves with the music; as a strip it is a second, independent axis to
-  keep in sight. For repeated fine listening the row inside the line keeps the eye in one place.
+- **A strip and a stacked line disagree about what a row is.** The strip above the canvas is one
+  row for the window; a line is one row per line. Keeping the strips aligned meant giving up the
+  multi-line fit and inventing a horizontal offset — so the strips arrangement became the
+  mono-line *view*, and the tracks became rows inside the line. That is the correction the author
+  asked for, and it is what the map's open horizontal-pan question is about.
+- **Marks lanes were redundant.** A mark is already a bead on the waveform at its timecode; a lane
+  per layer drew it twice and cost a row per layer. Dropped. Layer visibility is enough.
+- **Inside a line, a track costs height on every line at once.** Chords plus spectrum at 16 and
+  56 px turn a 12-line fit into an 8-line fit at the same line height. The chords earn it; the
+  spectrum, out of v1, does not.
+- **The chords read where the music is.** A chord row above each line moves with the music and
+  keeps the eye in one place; the chords as a strip were a second axis to keep in sight.
+- **A chord grid is not a regular grid.** Real content puts an A of 19.4 s with attacks at 0, 5.4,
+  12.2 and 17.8 s. A generator stepping two seconds produced a shape no transcription ever has,
+  and two passes of the same part disagreeing made the model wrong, not the drawing.
+- **A document of the written form beats a list of everything.** The first pass was a flat list of
+  marks sorted by time; it lost the structure and said nothing about what a note belongs to. Per
+  part, with the execution order in the margin, is the shape that survives repeats.
+- **A panel is not a mode.** Splitting the document to the right keeps the piece in sight; a mode
+  that replaces the canvas makes the user leave the music to write about it. The user's verdict,
+  and the prototype now builds it that way.
 
 ## Layout
 
 ```
 src/layout.rs   line breaking, time↔x mapping, timecode; pure functions with unit tests
-src/model.rs    Part, Occurrence, Structure, Layer, Session (playhead, selection, loop, isolate)
+src/model.rs    Part (chords, nominal length), Occurrence, Structure, Layer, Session
+                (playhead, selection, loop, isolate)
 src/peaks.rs    streaming peak pyramid (symphonia) or a synthetic signal
 src/app.rs      egui window, interaction, painting, looks, scripted screenshots
-src/app/workspace.rs  the three arrangements, track rows and strips, the command palette, the
-                notes document, and the generated chords and notes
-shots/          twenty-three screenshots on a real piece, produced by `--shots`
+src/app/workspace.rs  the two canvas views, the rows inside a line, the document panel, the
+                command palette, and the generated notes
+shots/          thirty screenshots on a real piece, produced by `--shots`
 ```
 
 `--shots DIR` writes PPM files of thirty scripted states and exits. It is how the images in
-`shots/` were made, not a feature:
+`shots/` were made, not a feature. It opens a real window: on a headless machine run it under
+`Xvfb` and force the X11 backend, or the compositor takes the focus (and the screenshots):
 
 ```sh
-cargo run --release -p waveform-prototype -- --shots /tmp/shots
+env -u WAYLAND_DISPLAY DISPLAY=:99 VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json \
+    ./target/release/waveform-prototype --shots /tmp/shots
 ```
 
 Tests: `cargo test -p waveform-prototype` covers the line breakers (tiling, region anchors,

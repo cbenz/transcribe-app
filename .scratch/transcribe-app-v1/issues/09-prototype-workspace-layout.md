@@ -22,36 +22,43 @@ Prototype two or three arrangements and choose on what the work actually needs:
 ## Progress
 
 2026-11-20 — a first pass built inside `crates/waveform-prototype` (same crate as ticket 08 and
-ticket 16, no second app), because the layout only means something around the real canvas. A
-`WORKSPACE` row in the top bar switches three arrangements, `tab` cycles them; everything else in
-the crate is untouched, so ticket 08's screenshots still describe the default window.
+ticket 16, no second app), then revised on the author's notes. A `WORKSPACE` row in the top bar
+holds the switches; everything else in the crate still describes what ticket 08 left.
 
-- **One canvas** — the waveform stack keeps the window. The other tracks become rows *inside each
-  line*: a chord row above the waveform, a marks lane and a spectrum row below it. The structure
-  stays inside the block where ticket 08 put it; a separate structure row had nowhere to go.
-- **Track strips** — the video-editor shape: Structure, Chords, Waveform, Marks and Spectrum as
-  strips above **one line**, each named in a header column, sharing one axis and one horizontal
-  window (the wheel pans, `ctrl+wheel` zooms).
-- **Ateliers** — marking and transcription as modes. Balisage is the canvas; Transcription keeps
-  a resizable canvas strip at the top, gives the height to a notes document, and puts a
-  minibuffer at the bottom. The command palette (`:`) is the surface in the other two
-  arrangements.
+**Two views of one canvas, not arrangements.** `Fit piece` is the ticket 08 stack. `Mono-line` is
+one line with a free horizontal window (wheel pans, `ctrl+wheel` zooms around the pointer, the
+window follows the playhead). Mono-line is the same canvas, and the only thing it adds over a
+maximal line height is the horizontal offset the stacked model does not have — which is the map's
+open question. The first build's third arrangement, "track strips" (tracks above a single line,
+with a header column), was dropped: it was mono-line plus the horizontal pan, not a workspace of
+its own.
 
-The window can be resized from the top bar to 1440×900, 13" 1280×800 and 13" dense 1024×640, so
-each arrangement can be judged at the constraint. Seven screenshots (24 to 30) are in
-`crates/waveform-prototype/shots/`; the run instructions and the switches are in its `README.md`.
-Four new tests cover the palette filter, the chord grid and the notes order.
+**Tracks are rows inside each line.** A chord row above the waveform and a spectrum row below it,
+in every line. There is no separate track area and no header column: a strip above a stacked
+canvas cannot stay aligned with it. A marks lane per layer was built and dropped as redundant —
+a mark is already a bead on the waveform at its timecode.
 
-What the pass already shows, to argue with:
+**The document is a panel.** `off` / `right` (fixed 380 px) / `bottom` (fixed 240 px), `alt`+`1 2 3`.
+It holds the written form: one block per part — name, length of one pass, pass count — the part's
+chords at their timecodes and its notes; the execution order sits in the margin, one clickable
+entry per pass. Clicking a chord or a note seeks to that offset in the pass nearest the playhead.
+The atelier version built first (a mode that replaces the canvas, with a minibuffer) was dropped:
+the author wants a split on the right, and a permanent text field also swallowed the canvas keys.
 
-- A strip and a stacked line disagree about what a row is: the strips stay aligned only by giving
-  up the multi-line fit, and then they need a horizontal offset the stacked model does not have.
-- Rows inside the line cost height on every line at once: four track rows turn a 12-line fit into
-  an 8-line fit at the same line height.
-- Mute/solo has nothing to act on with one audio stream; what a track needs in v1 is visibility
-  and height.
+**The chords belong to the part.** `Part` carries `chords: Vec<Chord { offset, label }>` and a
+nominal length, so two passes of A share their chords and their length, and attacks are free
+(3.4 s, 4.1 s, 6.9 s) because v1 has no tempo or bar to snap to. Notes follow the same rule.
 
-Left for the author: pick an arrangement (or say which parts of each should combine), say whether
-the ateliers are modes or panels, and say where the keyboard-and-command surface lives when the
-goal is repeated fine listening. The arrangement also decides whether the map's open question
-about horizontal panning has to be answered in v1.
+Seven screenshots (24 to 30) are in `crates/waveform-prototype/shots/`; switches, keys and findings
+are in its `README.md`. Tests cover the palette filter, the shared chords and lengths of two passes,
+the free attacks, and the notes' part anchors. `--shots` needs `Xvfb` + `env -u WAYLAND_DISPLAY` to
+keep the focus (the image list says how).
+
+Left for the author:
+
+- Does mono-line earn its keep? It only exists if v1 accepts a horizontal offset, and that also
+  means a scrollbar or a follow rule for a long piece. Otherwise `Fit piece` is the only view.
+- Chords row above every line: accepted. Spectrum row: out of v1, and it costs 40% of a line.
+- Panel on the right at 380 px: does the document need more (a resizable split), and does the
+  order margin earn its 84 px?
+- Is the document the place to enter notes, or only to read them? Nothing is editable in this pass.

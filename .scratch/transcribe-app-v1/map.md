@@ -47,6 +47,12 @@ established by a desktop bench.
 
 - Tempo inference and re-alignment, especially gradual tempo change: the mechanism is
   unclear. Net tempo changes anchored to a marker are the easy half.
+- Bar and beat: once a tempo and a metre are entered (4/4), a grid of bars and beats can be laid
+  against the recording and the workspace can navigate by it — step a beat, step a bar, read a
+  position as `A 3.2`, snap a mark, a chord or a loop cell to the grid. It also gives the chord
+  grid a unit better than seconds. The question is what the user must enter for that to be true
+  (tempo, metre, a tempo map per part?) and what it changes in the project file and the session;
+  it shares its fog with tempo inference above. Ticket 17 holds it, blocked by the file schema.
 - Chord grid editor, and how a grid attaches to a structure — with per-chorus exceptions.
 - Note entry: rhythm by clicking on the waveform or the spectrum then quantising; how the
   notes are represented (a small text language vs a UI widget); what the export gives up

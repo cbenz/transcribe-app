@@ -17,7 +17,7 @@ use crate::peaks::Peaks;
 /// Ticket 09: the arrangement around the canvas. A child module, so it can reach the same
 /// private state the rest of the window touches.
 mod workspace;
-use workspace::{Atelier, Chord, Layout, NoteEntry, Tracks};
+use workspace::{Canvas, DocPanel, NoteEntry, Tracks};
 
 const GUTTER_WIDTH: f32 = 56.0;
 const DEFAULT_LINE_HEIGHT: f32 = 56.0;
@@ -453,18 +453,16 @@ pub struct Prototype {
     capture_span: Option<f64>,
     pub capture: Option<Capture>,
 
-    // ---- ticket 09: how the workspace is arranged
-    /// Which arrangement surrounds the canvas.
-    pub layout: Layout,
-    /// Which atelier is open when the arrangement has modes.
-    pub atelier: Atelier,
-    /// Which track rows exist, and how tall they are.
+    // ---- ticket 09: the canvas, its rows, and the document panel
+    /// Which view of the canvas is shown.
+    pub canvas: Canvas,
+    /// Where the written form lives.
+    pub panel: DocPanel,
+    /// Which rows live inside each line, and how tall they are.
     pub tracks: Tracks,
-    /// Horizontal offset of the single-line window the strips need, in seconds.
-    pub strip_offset: f64,
-    /// Generated chord grid, drawn as a row or a strip.
-    pub chords: Vec<Chord>,
-    /// Generated notes document for the transcription atelier.
+    /// Horizontal offset of the mono-line window, in seconds.
+    pub detail_offset: f64,
+    /// Generated notes of the written form, one block per part.
     pub notes: Vec<NoteEntry>,
     /// Whether the command palette (or the minibuffer) owns the keyboard.
     pub palette_open: bool,
@@ -549,12 +547,12 @@ struct Shot {
     /// The range drawing under test.
     selection_style: SelectionStyle,
     help: bool,
-    /// Ticket 09: the arrangement around the canvas.
-    layout: Layout,
-    atelier: Atelier,
+    /// Ticket 09: the canvas view and the document panel.
+    canvas: Canvas,
+    panel: DocPanel,
     chords: bool,
     spectrum: bool,
-    marks_lane: bool,
+    detail_offset: f64,
 }
 
 fn shots() -> Vec<Shot> {
@@ -574,11 +572,11 @@ fn shots() -> Vec<Shot> {
         select_mark: false,
         selection_style: SelectionStyle::Brackets,
         help: false,
-        layout: Layout::OneCanvas,
-        atelier: Atelier::Marking,
-        chords: true,
+        canvas: Canvas::Fit,
+        panel: DocPanel::Off,
+        chords: false,
         spectrum: false,
-        marks_lane: false,
+        detail_offset: 0.0,
     };
     let mut shots = Vec::new();
     let mut add = |name: &'static str, mutate: &dyn Fn(&mut Shot)| {
@@ -598,11 +596,11 @@ fn shots() -> Vec<Shot> {
             select_mark: plain.select_mark,
             selection_style: plain.selection_style,
             help: plain.help,
-            layout: plain.layout,
-            atelier: plain.atelier,
+            canvas: plain.canvas,
+            panel: plain.panel,
             chords: plain.chords,
             spectrum: plain.spectrum,
-            marks_lane: plain.marks_lane,
+            detail_offset: plain.detail_offset,
         };
         mutate(&mut shot);
         shots.push(shot);
@@ -740,67 +738,73 @@ fn shots() -> Vec<Shot> {
     add("23-help", &|shot| {
         shot.help = true;
     });
-    // Ticket 09: the same piece under the three arrangements.
-    add("24-layout-one-canvas", &|shot| {
+    // Ticket 09: the canvas views, the rows inside a line, and the document panel.
+    add("24-layout-fit-chords", &|shot| {
         shot.look = Look::Blocks;
+        shot.canvas = Canvas::Fit;
+        shot.chords = true;
         shot.line_height = 64.0;
         shot.span = 0.0;
         shot.selection = None;
         shot.loop_secs = None;
-        shot.chords = true;
     });
-    add("25-layout-one-canvas-tracks", &|shot| {
+    add("25-layout-fit-tracks", &|shot| {
         shot.look = Look::Blocks;
+        shot.canvas = Canvas::Fit;
+        shot.chords = true;
+        shot.spectrum = true;
         shot.line_height = 140.0;
         shot.span = 20.0;
         shot.selection = None;
         shot.loop_secs = None;
-        shot.chords = true;
-        shot.marks_lane = true;
-        shot.spectrum = true;
     });
-    add("26-layout-strips", &|shot| {
+    add("26-layout-mono-line", &|shot| {
         shot.look = Look::Blocks;
-        shot.layout = Layout::Strips;
+        shot.canvas = Canvas::Detail;
+        shot.chords = true;
         shot.span = 24.0;
+        shot.detail_offset = 56.0;
         shot.selection = None;
-        shot.loop_secs = Some(16.0);
-        shot.chords = true;
-        shot.spectrum = true;
-        shot.marks_lane = true;
+        shot.loop_secs = Some(18.0);
     });
-    add("27-layout-strips-no-spectrum", &|shot| {
+    add("27-layout-mono-line-zoom", &|shot| {
         shot.look = Look::Blocks;
-        shot.layout = Layout::Strips;
-        shot.span = 40.0;
+        shot.canvas = Canvas::Detail;
+        shot.chords = true;
+        shot.span = 8.0;
+        shot.detail_offset = 60.0;
         shot.selection = None;
         shot.loop_secs = None;
-        shot.chords = true;
-        shot.marks_lane = true;
     });
-    add("28-layout-ateliers-marking", &|shot| {
+    add("28-layout-panel-right", &|shot| {
         shot.look = Look::Blocks;
-        shot.layout = Layout::Ateliers;
-        shot.atelier = Atelier::Marking;
+        shot.canvas = Canvas::Fit;
+        shot.panel = DocPanel::Right;
+        shot.chords = true;
+        shot.line_height = 56.0;
+        shot.span = 0.0;
+        shot.selection = None;
+        shot.loop_secs = None;
+    });
+    add("29-layout-panel-bottom", &|shot| {
+        shot.look = Look::Blocks;
+        shot.canvas = Canvas::Fit;
+        shot.panel = DocPanel::Bottom;
+        shot.chords = true;
         shot.line_height = 64.0;
         shot.span = 0.0;
-        shot.chords = false;
+        shot.selection = None;
+        shot.loop_secs = None;
     });
-    add("29-layout-ateliers-transcription", &|shot| {
+    add("30-layout-panel-right-mono-line", &|shot| {
         shot.look = Look::Blocks;
-        shot.layout = Layout::Ateliers;
-        shot.atelier = Atelier::Transcription;
-        shot.line_height = 48.0;
-        shot.span = 12.0;
-        shot.chords = false;
-    });
-    add("30-layout-ateliers-ribbon", &|shot| {
-        shot.look = Look::Ribbon;
-        shot.layout = Layout::Ateliers;
-        shot.atelier = Atelier::Transcription;
-        shot.line_height = 52.0;
-        shot.span = 0.0;
-        shot.chords = false;
+        shot.canvas = Canvas::Detail;
+        shot.panel = DocPanel::Right;
+        shot.chords = true;
+        shot.span = 14.0;
+        shot.detail_offset = 58.0;
+        shot.selection = None;
+        shot.loop_secs = Some(10.0);
     });
     shots
 }
@@ -810,8 +814,7 @@ impl Prototype {
         let structure = model::demo_structure(peaks.duration, 7);
         let duration = structure.duration();
         let layers = model::demo_layers(&structure, duration, 7);
-        let chords = workspace::demo_chords(&structure);
-        let notes = workspace::demo_notes(&structure, &chords);
+        let notes = workspace::demo_notes(&structure);
         let playhead = (duration * 0.38).min(duration - 1.0);
         let occurrence = structure.occurrence_at(playhead).unwrap_or(0);
         let loop_range = Some((
@@ -866,11 +869,10 @@ impl Prototype {
             rendered_frames: 0,
             capture_span: None,
             capture: None,
-            layout: Layout::OneCanvas,
-            atelier: Atelier::Marking,
+            canvas: Canvas::Fit,
+            panel: DocPanel::Right,
             tracks: Tracks::default(),
-            strip_offset: 0.0,
-            chords,
+            detail_offset: 0.0,
             notes,
             palette_open: false,
             palette_query: String::new(),
@@ -905,9 +907,8 @@ impl Prototype {
                 self.structure = model::demo_structure(duration, 7);
                 self.apply_part_palette();
                 self.layers = model::demo_layers(&self.structure, duration, 7);
-                self.chords = workspace::demo_chords(&self.structure);
-                self.notes = workspace::demo_notes(&self.structure, &self.chords);
-                self.strip_offset = 0.0;
+                self.notes = workspace::demo_notes(&self.structure);
+                self.detail_offset = 0.0;
                 self.session = Session {
                     playhead: 0.0,
                     ..Session::default()
@@ -957,12 +958,11 @@ impl Prototype {
         };
         self.selection_style = shot.selection_style;
         self.show_help = shot.help;
-        self.layout = shot.layout;
-        self.atelier = shot.atelier;
+        self.canvas = shot.canvas;
+        self.panel = shot.panel;
         self.tracks.chords = shot.chords;
         self.tracks.spectrum = shot.spectrum;
-        self.tracks.marks_lane = shot.marks_lane;
-        self.strip_offset = (self.session.playhead - 6.0).max(0.0);
+        self.detail_offset = shot.detail_offset;
         self.playing = false;
         self.selected_mark = None;
         self.dragging_mark = None;
@@ -1009,15 +1009,15 @@ impl Prototype {
         self.advance_clock(&ctx);
         self.keyboard(&ctx);
         self.top_bar(ui);
-        match self.layout {
-            Layout::OneCanvas => {
-                self.rail(ui);
+        self.rail(ui);
+        self.document_panel(ui);
+        match self.canvas {
+            Canvas::Fit => {
                 egui::CentralPanel::default()
                     .frame(egui::Frame::new().fill(p.bg))
                     .show(ui, |ui| self.waveform(ui));
             }
-            Layout::Strips => self.strips_frame(ui),
-            Layout::Ateliers => self.ateliers_frame(ui),
+            Canvas::Detail => self.detail_canvas(ui),
         }
         self.hint_bar(&ctx);
         self.command_palette(&ctx);
@@ -1067,8 +1067,7 @@ impl Prototype {
         // The command surface owns the keyboard while it is open: in the transcription atelier
         // the minibuffer is always focused, so the single-letter shortcuts are dead there. That
         // is one of the things the arrangements are judged on.
-        let minibuffer = self.layout == Layout::Ateliers && self.atelier == Atelier::Transcription;
-        if self.palette_open || minibuffer {
+        if self.palette_open {
             self.palette_keys(ctx);
             return;
         }
@@ -1161,22 +1160,24 @@ impl Prototype {
         if pressed(egui::Key::Colon) || (command && pressed(egui::Key::K)) {
             self.open_palette();
         }
-        if pressed(egui::Key::Tab) && modifiers.alt {
-            self.atelier = match self.atelier {
-                Atelier::Marking => Atelier::Transcription,
-                Atelier::Transcription => Atelier::Marking,
+        if pressed(egui::Key::Tab) {
+            let next = if self.canvas == Canvas::Fit {
+                Canvas::Detail
+            } else {
+                Canvas::Fit
             };
-            self.set_layout(Layout::Ateliers);
-        } else if pressed(egui::Key::Tab) {
-            // Cycle the arrangement. It re-lays out the window, so the key that changes what the
-            // workspace shows sits where the keyboard already is.
-            let all = Layout::all();
-            let next = all
-                .iter()
-                .position(|layout| *layout == self.layout)
-                .map(|index| (index + 1) % all.len())
-                .unwrap_or(0);
-            self.set_layout(all[next]);
+            self.set_canvas(next);
+        }
+        // The panel is a layout choice, so it sits on the modifiers rather than the letters the
+        // canvas uses for navigation.
+        for (key, panel) in [
+            (egui::Key::Num1, DocPanel::Off),
+            (egui::Key::Num2, DocPanel::Right),
+            (egui::Key::Num3, DocPanel::Bottom),
+        ] {
+            if pressed(key) && modifiers.alt {
+                self.panel = panel;
+            }
         }
         for (key, breaker) in [
             (egui::Key::Num1, Breaker::TimeGrid),
@@ -2619,20 +2620,11 @@ impl Prototype {
         // The tracks of ticket 09: in the one-canvas arrangement the extra rows live inside the
         // line, so the canvas keeps the window and the structure stays where it already was
         // (inside the block). Every other arrangement paints its tracks outside the canvas.
-        let top_rows = self.tracks.per_line_top(self.layout);
+        let top_rows = self.tracks.per_line_top();
         // The spectrum is capped at 40% of the line: left free, it eats the waveform it is
         // supposed to help read, and the line height would have to grow to compensate.
-        let spectrum_h = if self.tracks.spectrum && self.layout == Layout::OneCanvas {
-            self.tracks.spectrum_h.min(line_rect.height() * 0.4)
-        } else {
-            0.0
-        };
-        let marks_h = if self.tracks.marks_lane && self.layout == Layout::OneCanvas {
-            self.tracks.marks_h
-        } else {
-            0.0
-        };
-        let bottom_rows = spectrum_h + marks_h;
+        let spectrum_h = self.tracks.per_line_bottom(line_rect.height());
+        let bottom_rows = spectrum_h;
         let wave = Rect::from_min_size(
             pos2(view.wave.left(), line_rect.top() + 1.0 + top_rows),
             vec2(
@@ -2657,17 +2649,11 @@ impl Prototype {
             self.paint_chord_row(painter, row, line, view.zoom);
         }
         if bottom_rows > 0.0 {
-            let mut y = wave.bottom();
-            if marks_h > 0.0 {
-                let row = Rect::from_min_max(pos2(wave.left(), y), pos2(wave.right(), y + marks_h));
-                self.paint_marks_row(painter, row, line, view.zoom);
-                y += marks_h;
-            }
-            if spectrum_h > 0.0 {
-                let row =
-                    Rect::from_min_max(pos2(wave.left(), y), pos2(wave.right(), y + spectrum_h));
-                self.paint_spectrum(painter, row, line, view.zoom, false);
-            }
+            let row = Rect::from_min_max(
+                pos2(wave.left(), wave.bottom()),
+                pos2(wave.right(), wave.bottom() + spectrum_h),
+            );
+            self.paint_spectrum(painter, row, line, view.zoom);
         }
 
         // The parts clipped to this line, in order.
