@@ -39,6 +39,7 @@ established by a desktop bench.
 - [Marker and structure model](issues/03-grilling-marker-and-structure-model.md): the mark is the truth and a span is an attribute of its opening mark; the structure is a business object of occurrences tiling the whole file, not a marker layer; repeats are not stored, `Form` is a derived display summary. Vocabulary in `GLOSSARY.md`, reasoning in ADR-0001 and ADR-0002.
 - [Semantic export formats and existing structure models](issues/12-research-semantic-formats-and-structure-models.md): MEI is the only format that keeps written form and execution order apart; MusicXML cannot even pair a forward repeat with its backward; Cubase's arranger chain is the closest existing model of a named, repeated structure.
 - [Objective metrics for slowdown quality](issues/11-research-objective-slowdown-metrics.md): no published scalar predicts perceived quality, so the bench reports a named vector — warble as periodic FM in cents, three transient ratios — and ranks nothing on kurtosis.
+- [Multi-line waveform view](issues/08-prototype-multi-line-waveform.md): the piece is a stack of lines at **one global time scale** (`px/s`), with part changes as the default line break and Continuous as the fallback before a structure exists; fixed bars dropped (no tempo in v1). Two zoom factors, `px/s` and `px per line`; `Fit piece` moves both, `z` fits the selection, the app opens fitted, and `ctrl+wheel` anchors the row under the pointer (no horizontal pan, so no horizontal anchor). Selection and loop are one amber range, drawn as a segment-built outline across lines, `Brackets` by default; playhead is a white triangle and line overhanging the block gap; marks are beads with a bevel. Blocks is the default look with Sorbet parts on GitHub dark/light themes; `Intro`/`Outro` neutral and `Ignored` veiled; line numbers off. The right rail is a fixed-width minimap acting as a scrollbar, not a seek surface. Prototype kept as primary source in `crates/waveform-prototype`, no code promoted.
 - [Commands, shortcuts and undo/redo](issues/04-grilling-commands-shortcuts-undo.md): one command table dispatched by a single function, undo as document snapshots, and a hard line between the `Document` (the work, undoable) and the `Session` (playhead, rate, loop, selection, saved but never undone). Shortcuts live in a user settings file holding overrides only, remapped from the interface. Reasoning in ADR-0003. Internationalisation carved out to ticket 15.
 
 ## Not yet specified
@@ -52,6 +53,14 @@ established by a desktop bench.
 - Spectrogram: in-app or separate view, and what it must show to help locate notes.
 - YouTube synchronisation, and whether opening a URL is part of v1 at all. yt-dlp as an
   optional dependency if it is.
+- Multi-cursor playback: a primary cursor and derived cursors sharing one offset, the way a
+  code editor shows several carets, so several passages play together. Raised from the waveform
+  prototype; it changes the session model and what "loop a cell" means.
+- Opus decoding: symphonia 0.6 has none, so `.opus` files cannot open. A decoder choice (or an
+  ffmpeg sidecar) belongs to the spec.
+- Horizontal panning of the waveform canvas: the stacked-lines model has no horizontal offset, so
+  a zoom cannot be anchored horizontally under the pointer. Whether v1 ever pans horizontally, or
+  always wraps time into lines, is open.
 - Phrase tags (key-value) and the catalogue of phrases across pieces.
 - Multi-track presentation: which tracks exist, in which order, how they stack, and
   whether the "ateliers" are separate modes.

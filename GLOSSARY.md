@@ -50,6 +50,12 @@ The type of a part that does not count for analysis or practice, such as applaus
 count-in, a speech or the presenter's voice.
 _Avoid_: silent, skipped, filler
 
+**Waveform canvas**:
+The area where the piece is drawn, as stacked lines when the whole piece does not fit on one.
+It is one surface, not a stack of tracks. Its horizontal scale is pixels per second, and one
+line holds at most the span that scale allows.
+_Avoid_: track area, editor, timeline
+
 **Tag**:
 A key-value annotation attached to a part or a mark.
 _Avoid_: label, metadata
