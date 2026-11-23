@@ -98,7 +98,7 @@ row of the top bar holds the switches; `tab` swaps the two canvas views.
 | View | What it does |
 |---|---|
 | Fit piece | The ticket 08 view: the whole piece as stacked lines at one global time scale. |
-| Mono-line | One line with a free horizontal window: the wheel pans it, `ctrl+wheel` zooms around the pointer, the window follows the playhead when it leaves. |
+| Mono-line | One line with a free horizontal window: the wheel pans it (a mouse's vertical notch and a touchpad's two-finger pan both move the one axis), `ctrl+wheel` zooms around the pointer, the window follows the playhead when it leaves. |
 
 Mono-line is not a second app: it is the same canvas with one line. The only thing it adds over
 `Fit piece` at a large line height is the **horizontal offset** — the stacked model has none. If
@@ -111,19 +111,32 @@ like the structure already did.
 | Row | What it shows |
 |---|---|
 | chords | a chord row above the waveform, labels at the attack and a hairline carried to the next chord |
-| spectrum | a fake spectrogram *below* the waveform, capped at 40% of the line — out of v1, drawn only to be measured |
 
-A row costs its height on **every** line at once: at a fixed line height, four rows turn a
-12-line fit into an 8-line fit. Both rows are off by default.
+A row costs its height on **every** line at once: at a fixed line height, one row turns a 12-line
+fit into a 10-line fit. The row is off by default.
 
-**The document is a panel, not a mode.** `panel` chooses `off`, `right` or `bottom` (fixed width,
-380 px or 240 px); `alt`+`1` `2` `3` from the keyboard. It holds the **written form**: one block
-per part — name, length of one pass, how many passes — with the part's chords at the timecodes
-they have, and its notes. The order the parts are played in sits in the margin, one clickable
-entry per pass. Clicking a chord or a note seeks to that offset in the pass nearest the playhead.
-The panel is where a marks or structure editor goes next (ticket 16); the mode version, an atelier
-that replaces the canvas, was built first and dropped — a document split to the right keeps the
-music in sight.
+A fake spectrogram row sat below the waveform in the first build and was removed: it was not a
+spectrum but a piano-roll-shaped noise, and it earned nothing. Reading notes — on a segment, on a
+part, or from a mark, and whether a score can be read at all in a strip under the waveform or only
+on zoom — is its own question, not this ticket's. It shares the map's fog with note entry.
+
+**The document is a resizable panel, not a mode.** `panel` chooses `off`, `right` or `bottom`
+(380 px or 240 px to start with, dragged to taste); `alt`+`1` `2` `3` from the keyboard. It has
+**two views**, switched at its top right:
+
+- **structure** — the written form: one block per part, a square chip of its colour, its length of
+  one pass, its pass count, its chords as buttons, its notes as lines. Clicking a chord or a note
+  seeks to that offset in the pass nearest the playhead; the chords carry no timecode in the
+  panel (it is in the tooltip), they read as what they are, the part's chord list. The order the
+  parts are played in sits in the margin, one clickable entry per pass.
+- **markers** — one block per layer, a **round** chip of its colour where the structure uses a
+  square one, and the marks as buttons with their timecodes. Reading only: the editing gestures
+  stay in ticket 16.
+
+The panel is where a marks or structure editor goes next (ticket 16), and where the archived
+Transcrinote had its navigation panel; here the structure is the first view rather than a list.
+The mode version built first — an atelier that replaces the canvas, with a minibuffer — was
+dropped: a document split to the right keeps the music in sight.
 
 **The chords belong to the part, not to the pass.** `Part` carries `chords: Vec<Chord>` (an offset
 and a label) and a nominal length, so two passes of A have the same chords and the same length,
@@ -138,7 +151,8 @@ by typing, with `↑↓` and `enter`, over the canvas. A minibuffer at the botto
 was built with the mode version and dropped with it: a permanent text field swallows the
 single-letter keys the canvas navigation wants.
 
-Screenshots 24 to 30 cover the two views, the two rows and the panel in both places.
+Screenshots 24 to 31 cover the two views, the chord row, the panel on either side, and both
+panel views.
 
 ## Prototype variables
 
@@ -266,9 +280,12 @@ The verdict belongs to the author and lives in the issue. What the prototype mak
   asked for, and it is what the map's open horizontal-pan question is about.
 - **Marks lanes were redundant.** A mark is already a bead on the waveform at its timecode; a lane
   per layer drew it twice and cost a row per layer. Dropped. Layer visibility is enough.
-- **Inside a line, a track costs height on every line at once.** Chords plus spectrum at 16 and
-  56 px turn a 12-line fit into an 8-line fit at the same line height. The chords earn it; the
-  spectrum, out of v1, does not.
+- **Inside a line, a track costs height on every line at once.** The chord row at 16 px turns a
+  12-line fit into a 10-line fit; at 56 px the fake spectrum row cost 40% of every line and earned
+  nothing, so it went. The chords earn their row: they read where the music is.
+- **A panel earns a view switch.** The same dock holds the written form and the marker lists; the
+  shape (square chip for a part, round chip for a layer, buttons for chords and marks) is what
+  makes the two readable side by side without a legend.
 - **The chords read where the music is.** A chord row above each line moves with the music and
   keeps the eye in one place; the chords as a strip were a second axis to keep in sight.
 - **A chord grid is not a regular grid.** Real content puts an A of 19.4 s with attacks at 0, 5.4,

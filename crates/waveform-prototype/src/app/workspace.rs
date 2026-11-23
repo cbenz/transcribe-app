@@ -127,23 +127,19 @@ impl Screen {
 
 // ------------------------------------------------------------------ rows
 
-/// Which rows live inside each line. A row costs its height on every line at once, so the two
-/// are off by default and turned on to be judged.
+/// Which rows live inside each line. A row costs its height on every line at once, so the chord
+/// row is off by default and turned on to be judged.
 #[derive(Clone, Copy, Debug)]
 pub struct Tracks {
     pub chords: bool,
-    pub spectrum: bool,
     pub chord_h: f32,
-    pub spectrum_h: f32,
 }
 
 impl Default for Tracks {
     fn default() -> Self {
         Self {
             chords: false,
-            spectrum: false,
             chord_h: 16.0,
-            spectrum_h: 56.0,
         }
     }
 }
@@ -153,14 +149,38 @@ impl Tracks {
     pub fn per_line_top(&self) -> f32 {
         if self.chords { self.chord_h } else { 0.0 }
     }
+}
 
-    /// Rows below the waveform: the spectrum is capped, left free it eats the waveform it is
-    /// supposed to help read.
-    pub fn per_line_bottom(&self, line_height: f32) -> f32 {
-        if self.spectrum {
-            self.spectrum_h.min(line_height * 0.4)
-        } else {
-            0.0
+/// What the document panel shows. The dock is one; the views inside it are the question.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum DocView {
+    /// The written form: one block per part, its chords, its notes, the order in the margin.
+    Structure,
+    /// The layers and their marks, as the panel of the archived Transcrinote did.
+    Markers,
+}
+
+impl DocView {
+    pub fn all() -> [DocView; 2] {
+        [DocView::Structure, DocView::Markers]
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            DocView::Structure => "structure",
+            DocView::Markers => "markers",
+        }
+    }
+
+    pub fn hint(self) -> &'static str {
+        match self {
+            DocView::Structure => {
+                "The written form: parts, their chords and notes, the play order in the margin."
+            }
+            DocView::Markers => {
+                "The layers and their marks, one block per layer, each in its own colour. \
+                 The editing gestures stay in ticket 16."
+            }
         }
     }
 }
@@ -384,8 +404,6 @@ impl Prototype {
             ui.separator();
             ui.checkbox(&mut self.tracks.chords, "chords")
                 .on_hover_text("A chord row above every line, at the timecodes the chords have");
-            ui.checkbox(&mut self.tracks.spectrum, "spectrum")
-                .on_hover_text("Out of v1; shown only to measure what it costs in height");
             ui.separator();
             ui.label(egui::RichText::new("panel").size(10.0).color(p.text_dim));
             for panel in DocPanel::all() {
@@ -509,7 +527,9 @@ impl Prototype {
                     if modifiers.ctrl || modifiers.command {
                         ctrl_scroll += delta.y * scale;
                     } else {
-                        scroll += delta.y * scale;
+                        // A mouse wheel gives y, a touchpad gives a two-finger pan as x and y.
+                        // One line has a single axis, so both pan the window.
+                        scroll += (delta.y + delta.x) * scale;
                     }
                 }
             }
@@ -603,35 +623,6 @@ impl Prototype {
             }
         }
     }
-
-    /// A fake spectrogram: out of v1, drawn only so its height can be judged. Muted on purpose —
-    /// it must not compete with the waveform it sits under.
-    pub(super) fn paint_spectrum(
-        &self,
-        painter: &egui::Painter,
-        rect: Rect,
-        line: &Line,
-        zoom: f32,
-    ) {
-        let p = self.palette();
-        painter.rect_filled(rect, 0.0, p.surface);
-        let step = 3.0;
-        let mut x = rect.left();
-        while x < rect.right() {
-            let t = layout::x_to_time(x - rect.left(), line, zoom).max(0.0);
-            for band in 0..4 {
-                let noise = (hash((t * 2.0) as usize, band) % 1000) as f32 / 1000.0;
-                let y = rect.bottom() - (0.08 + 0.84 * noise) * rect.height();
-                let colour = Color32::from_rgb(
-                    (26.0 + 90.0 * noise) as u8,
-                    (46.0 + 100.0 * (1.0 - noise)) as u8,
-                    (86.0 + 70.0 * noise) as u8,
-                );
-                painter.circle_filled(pos2(x, y), 0.8 + 1.2 * noise, alpha(colour, 170));
-            }
-            x += step;
-        }
-    }
 }
 
 // ------------------------------------------------------------------ document panel
@@ -645,18 +636,20 @@ impl Prototype {
         match self.panel {
             DocPanel::Off => {}
             DocPanel::Right => {
-                // A fixed width: content that asks for "all the available width" would otherwise
-                // grow the panel to the whole window and leave the canvas none.
-                egui::Panel::right("document")
-                    .resizable(false)
-                    .exact_size(380.0)
+                // A distinct id per side: a shared one restores the other side's stored rect
+                // and the panel comes back at the width of the whole window.
+                egui::Panel::right("document-right")
+                    .resizable(true)
+                    .default_size(380.0)
+                    .min_size(280.0)
                     .frame(frame)
                     .show(ui, |ui| self.document(ui));
             }
             DocPanel::Bottom => {
-                egui::Panel::bottom("document")
-                    .resizable(false)
-                    .exact_size(240.0)
+                egui::Panel::bottom("document-bottom")
+                    .resizable(true)
+                    .default_size(240.0)
+                    .min_size(120.0)
                     .frame(frame)
                     .show(ui, |ui| self.document(ui));
             }
@@ -669,22 +662,48 @@ impl Prototype {
         let p = self.palette();
         ui.horizontal(|ui| {
             ui.label(
-                egui::RichText::new("WRITTEN FORM")
-                    .size(9.0)
-                    .color(p.text_dim),
-            );
-            ui.separator();
-            ui.label(
-                egui::RichText::new(format!(
-                    "{} parts · {} passes · generated, nothing is stored",
-                    self.structure.parts.len(),
-                    self.structure.occurrences.len()
-                ))
-                .size(10.0)
+                egui::RichText::new(match self.doc_view {
+                    DocView::Structure => "WRITTEN FORM",
+                    DocView::Markers => "MARKERS",
+                })
+                .size(9.0)
                 .color(p.text_dim),
             );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                for view in DocView::all().into_iter().rev() {
+                    if ui
+                        .selectable_label(self.doc_view == view, view.label())
+                        .on_hover_text(view.hint())
+                        .clicked()
+                    {
+                        self.doc_view = view;
+                    }
+                }
+            });
         });
+        let stats = match self.doc_view {
+            DocView::Structure => format!(
+                "{} parts · {} passes · generated, nothing is stored",
+                self.structure.parts.len(),
+                self.structure.occurrences.len()
+            ),
+            DocView::Markers => {
+                let marks: usize = self.layers.iter().map(|layer| layer.marks.len()).sum();
+                format!(
+                    "{} layers · {marks} marks · editing stays in ticket 16",
+                    self.layers.len()
+                )
+            }
+        };
+        ui.label(egui::RichText::new(stats).size(9.5).color(p.text_dim));
         ui.add_space(4.0);
+        match self.doc_view {
+            DocView::Structure => self.structure_view(ui),
+            DocView::Markers => self.markers_view(ui),
+        }
+    }
+
+    fn structure_view(&mut self, ui: &mut egui::Ui) {
         // Two fixed columns rather than nested panels: a nested `Panel` claims space from the
         // window, not from this panel, and a scroll area that asks for all the width in an
         // unbounded row makes the whole panel wide. Both mistakes ate the canvas.
@@ -703,6 +722,64 @@ impl Prototype {
                     .show(ui, |ui| self.part_blocks(ui));
             });
         });
+    }
+
+    /// The layers and their marks, one block per layer, each in its own colour: a round chip
+    /// where the structure uses a square one, because a mark is an instant and a part is a span.
+    fn markers_view(&mut self, ui: &mut egui::Ui) {
+        let p = self.palette();
+        let mut seek_to = None;
+        egui::ScrollArea::vertical()
+            .id_salt("marker-lists")
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                for layer in &self.layers {
+                    ui.horizontal(|ui| {
+                        let (rect, _) = ui.allocate_exact_size(vec2(9.0, 9.0), Sense::hover());
+                        ui.painter().circle_filled(rect.center(), 4.0, layer.color);
+                        ui.label(
+                            egui::RichText::new(&layer.name)
+                                .size(11.5)
+                                .strong()
+                                .color(p.text),
+                        );
+                        ui.label(
+                            egui::RichText::new(format!("{} marks", layer.marks.len()))
+                                .size(9.5)
+                                .color(p.text_dim),
+                        );
+                        if !layer.visible {
+                            ui.label(
+                                egui::RichText::new("hidden")
+                                    .size(9.5)
+                                    .italics()
+                                    .color(p.text_dim),
+                            );
+                        }
+                    });
+                    ui.horizontal_wrapped(|ui| {
+                        for mark in &layer.marks {
+                            let label = egui::RichText::new(layout::timecode(*mark))
+                                .size(10.0)
+                                .monospace()
+                                .color(p.text);
+                            if ui
+                                .add(egui::Button::new(label).small())
+                                .on_hover_text("Seek to this mark")
+                                .clicked()
+                            {
+                                seek_to = Some(*mark);
+                            }
+                        }
+                    });
+                    ui.add_space(6.0);
+                    ui.separator();
+                    ui.add_space(4.0);
+                }
+            });
+        if let Some(time) = seek_to {
+            self.seek(time);
+        }
     }
 
     /// The execution order, in the margin: one entry per pass, clickable.
@@ -794,18 +871,20 @@ impl Prototype {
             } else {
                 ui.horizontal_wrapped(|ui| {
                     for chord in &part.chords {
-                        let label = format!("{} {}", layout::timecode(chord.offset), chord.label);
                         if ui
                             .add(
-                                egui::Label::new(
-                                    egui::RichText::new(label)
-                                        .size(10.0)
+                                egui::Button::new(
+                                    egui::RichText::new(&chord.label)
+                                        .size(10.5)
                                         .monospace()
                                         .color(p.text),
                                 )
-                                .sense(Sense::click()),
+                                .small(),
                             )
-                            .on_hover_text("Seek to this chord in the pass nearest the playhead")
+                            .on_hover_text(format!(
+                                "{} — seek to this chord in the pass nearest the playhead",
+                                layout::timecode(chord.offset)
+                            ))
                             .clicked()
                         {
                             seek_to = Some((index, chord.offset));

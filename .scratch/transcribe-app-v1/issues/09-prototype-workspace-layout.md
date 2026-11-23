@@ -62,3 +62,23 @@ Left for the author:
 - Panel on the right at 380 px: does the document need more (a resizable split), and does the
   order margin earn its 84 px?
 - Is the document the place to enter notes, or only to read them? Nothing is editable in this pass.
+
+Second round, after the author used it:
+
+- The fake spectrum row is gone. It was a piano-roll-shaped noise, not a spectrum, and it took 40%
+  of every line to earn nothing. Reading notes on a segment, a part or from a mark — and whether a
+  score can live in a strip under the waveform or only on zoom — is not this ticket; the map's
+  spectrogram and note-entry fog holds it.
+- Mono-line pans on both wheel axes: a mouse's vertical notch and a touchpad's two-finger pan move
+  the one axis, which is what the device makes people expect.
+- The panel resizes (drag its edge) and carries two views: `structure` (the written form, square
+  chips, chords as buttons with no timecode in the label, the play order in the margin) and
+  `markers` (one block per layer, round chips, marks as buttons with timecodes — reading only,
+  the gestures stay in ticket 16).
+- A resizable panel and its content fight: a shared panel id restored the other side's rect, and a
+  scroll area asking for all the width grew the panel to the window and left the canvas at zero
+  width. One id per side, and content bounded by allocated columns, is the fix.
+
+Still open: does mono-line earn its keep without a decided horizontal offset (and then a scrollbar
+or a follow rule for a long piece)? Is the order margin worth its 84 px? Does the panel need a
+default width larger than 380 px?

@@ -17,7 +17,7 @@ use crate::peaks::Peaks;
 /// Ticket 09: the arrangement around the canvas. A child module, so it can reach the same
 /// private state the rest of the window touches.
 mod workspace;
-use workspace::{Canvas, DocPanel, NoteEntry, Tracks};
+use workspace::{Canvas, DocPanel, DocView, NoteEntry, Tracks};
 
 const GUTTER_WIDTH: f32 = 56.0;
 const DEFAULT_LINE_HEIGHT: f32 = 56.0;
@@ -458,6 +458,8 @@ pub struct Prototype {
     pub canvas: Canvas,
     /// Where the written form lives.
     pub panel: DocPanel,
+    /// Which view the document panel shows.
+    pub doc_view: DocView,
     /// Which rows live inside each line, and how tall they are.
     pub tracks: Tracks,
     /// Horizontal offset of the mono-line window, in seconds.
@@ -550,8 +552,8 @@ struct Shot {
     /// Ticket 09: the canvas view and the document panel.
     canvas: Canvas,
     panel: DocPanel,
+    doc_view: DocView,
     chords: bool,
-    spectrum: bool,
     detail_offset: f64,
 }
 
@@ -574,8 +576,8 @@ fn shots() -> Vec<Shot> {
         help: false,
         canvas: Canvas::Fit,
         panel: DocPanel::Off,
+        doc_view: DocView::Structure,
         chords: false,
-        spectrum: false,
         detail_offset: 0.0,
     };
     let mut shots = Vec::new();
@@ -598,8 +600,8 @@ fn shots() -> Vec<Shot> {
             help: plain.help,
             canvas: plain.canvas,
             panel: plain.panel,
+            doc_view: plain.doc_view,
             chords: plain.chords,
-            spectrum: plain.spectrum,
             detail_offset: plain.detail_offset,
         };
         mutate(&mut shot);
@@ -748,11 +750,10 @@ fn shots() -> Vec<Shot> {
         shot.selection = None;
         shot.loop_secs = None;
     });
-    add("25-layout-fit-tracks", &|shot| {
+    add("25-layout-fit-chords-high", &|shot| {
         shot.look = Look::Blocks;
         shot.canvas = Canvas::Fit;
         shot.chords = true;
-        shot.spectrum = true;
         shot.line_height = 140.0;
         shot.span = 20.0;
         shot.selection = None;
@@ -790,6 +791,17 @@ fn shots() -> Vec<Shot> {
         shot.look = Look::Blocks;
         shot.canvas = Canvas::Fit;
         shot.panel = DocPanel::Bottom;
+        shot.chords = true;
+        shot.line_height = 64.0;
+        shot.span = 0.0;
+        shot.selection = None;
+        shot.loop_secs = None;
+    });
+    add("31-layout-panel-markers", &|shot| {
+        shot.look = Look::Blocks;
+        shot.canvas = Canvas::Fit;
+        shot.panel = DocPanel::Right;
+        shot.doc_view = DocView::Markers;
         shot.chords = true;
         shot.line_height = 64.0;
         shot.span = 0.0;
@@ -871,6 +883,7 @@ impl Prototype {
             capture: None,
             canvas: Canvas::Fit,
             panel: DocPanel::Right,
+            doc_view: DocView::Structure,
             tracks: Tracks::default(),
             detail_offset: 0.0,
             notes,
@@ -960,8 +973,8 @@ impl Prototype {
         self.show_help = shot.help;
         self.canvas = shot.canvas;
         self.panel = shot.panel;
+        self.doc_view = shot.doc_view;
         self.tracks.chords = shot.chords;
-        self.tracks.spectrum = shot.spectrum;
         self.detail_offset = shot.detail_offset;
         self.playing = false;
         self.selected_mark = None;
@@ -2621,16 +2634,9 @@ impl Prototype {
         // line, so the canvas keeps the window and the structure stays where it already was
         // (inside the block). Every other arrangement paints its tracks outside the canvas.
         let top_rows = self.tracks.per_line_top();
-        // The spectrum is capped at 40% of the line: left free, it eats the waveform it is
-        // supposed to help read, and the line height would have to grow to compensate.
-        let spectrum_h = self.tracks.per_line_bottom(line_rect.height());
-        let bottom_rows = spectrum_h;
         let wave = Rect::from_min_size(
             pos2(view.wave.left(), line_rect.top() + 1.0 + top_rows),
-            vec2(
-                card_width,
-                (line_rect.height() - 3.0 - top_rows - bottom_rows).max(6.0),
-            ),
+            vec2(card_width, (line_rect.height() - 3.0 - top_rows).max(6.0)),
         );
         painter.rect_filled(
             line_rect,
@@ -2647,13 +2653,6 @@ impl Prototype {
                 pos2(wave.right(), wave.top()),
             );
             self.paint_chord_row(painter, row, line, view.zoom);
-        }
-        if bottom_rows > 0.0 {
-            let row = Rect::from_min_max(
-                pos2(wave.left(), wave.bottom()),
-                pos2(wave.right(), wave.bottom() + spectrum_h),
-            );
-            self.paint_spectrum(painter, row, line, view.zoom);
         }
 
         // The parts clipped to this line, in order.

@@ -57,7 +57,9 @@ established by a desktop bench.
 - Note entry: rhythm by clicking on the waveform or the spectrum then quantising; how the
   notes are represented (a small text language vs a UI widget); what the export gives up
   when the source is factored with repeats.
-- Spectrogram: in-app or separate view, and what it must show to help locate notes.
+- Spectrogram: in-app or separate view, and what it must show to help locate notes. A score or
+  note grid under the waveform, shown only on zoom, is the alternative the workspace prototype
+  left open; it dropped its fake spectrum row, which earned nothing.
 - YouTube synchronisation, and whether opening a URL is part of v1 at all. yt-dlp as an
   optional dependency if it is.
 - Multi-cursor playback: a primary cursor and derived cursors sharing one offset, the way a
