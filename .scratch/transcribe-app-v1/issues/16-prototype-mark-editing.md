@@ -36,3 +36,20 @@ Left for the author:
 - Does a mark need its own selection separate from the range selection, or is the ring enough?
 - Is "click a layer name to make it active" enough, or does the active layer need a keyboard
   cycle?
+
+2026-11-21 — the presentation half was prototyped in ticket 09 (`crates/waveform-prototype`): a
+mark draws its label beside the bead, the markers panel lists one mark per line with its label,
+each layer has a `shown`/`hidden` switch and an `only` that hides the others, and `part colours`
+mutes the parts so the marks stand out. Reading only — nothing there edits a mark.
+
+The author's intent for this ticket, stated when ticket 09 was resolved: **the Panel is the
+editor**. Marks are entered, deleted, renamed and navigated from the panel, and so is the
+structure — a part is renamed from the panel, or from the canvas with the right button. The
+canvas keeps its gestures (place, drag, delete) and the panel gives the same operations a list
+view. The panel of ticket 09 already reads both; nothing in it edits yet.
+
+Left for this ticket, in addition to the gestures above: entering a mark's label, and whether a
+mark carries tags. A label is a name on the mark; a tag is a key-value annotation, which the map
+keeps in its phrase-tag fog. Settle whether the label is required when a mark is placed, whether
+it is edited in place on the canvas or in the markers panel, and whether the layer's `only` mode
+is also an editing mode (one layer active, the others not hit-testable).

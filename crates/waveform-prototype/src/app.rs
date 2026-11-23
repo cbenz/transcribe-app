@@ -14,6 +14,11 @@ use crate::layout::{self, Breaker, Line, MIN_SPAN_SECS};
 use crate::model::{self, Layer, Session, Structure};
 use crate::peaks::Peaks;
 
+/// Ticket 09: the arrangement around the canvas. A child module, so it can reach the same
+/// private state the rest of the window touches.
+mod workspace;
+use workspace::{DocPanel, DocView, Hover, NoteEntry, Tracks};
+
 const GUTTER_WIDTH: f32 = 56.0;
 const DEFAULT_LINE_HEIGHT: f32 = 56.0;
 const MIN_LINE_HEIGHT: f32 = 18.0;
@@ -391,9 +396,9 @@ pub struct Prototype {
     pub scroll_model: ScrollModel,
     /// Whether the two zoom factors move together.
     pub zoom_link: ZoomLink,
-    /// The playhead marker under test.
+    /// The playhead style under test.
     pub playhead_style: PlayheadStyle,
-    /// The mark marker under test.
+    /// The mark style under test.
     pub mark_style: MarkStyle,
     /// Whether selection and loop are one range or two.
     pub selection_model: SelectionModel,
@@ -447,6 +452,30 @@ pub struct Prototype {
     /// In capture mode, the span the shot asks for, re-applied against the real canvas size.
     capture_span: Option<f64>,
     pub capture: Option<Capture>,
+
+    // ---- ticket 09: the rows inside a line and the document panel
+    /// Where the written form lives.
+    pub panel: DocPanel,
+    /// Which view the document panel shows.
+    pub doc_view: DocView,
+    /// Which rows live inside each line, and how tall they are.
+    pub tracks: Tracks,
+    /// Generated notes of the written form, one block per part.
+    pub notes: Vec<NoteEntry>,
+    /// One layer shown alone, the others hidden without touching their own switch.
+    pub solo_layer: Option<usize>,
+    /// Whether the parts keep their palette colours or fall back to one neutral tint.
+    pub part_colours: bool,
+    /// What the pointer is on, shared by the panel and the canvas so a hover lights both.
+    pub hover: Option<Hover>,
+    /// Canvas width last frame, to re-fit when the panel or the window changes it.
+    last_canvas_width: f32,
+    /// A hover a screenshot wants to show; `None` in normal use.
+    forced_hover: Option<Hover>,
+    /// Whether the command palette (or the minibuffer) owns the keyboard.
+    pub palette_open: bool,
+    pub palette_query: String,
+    pub palette_cursor: usize,
 }
 
 /// How the parts are painted. Crossed with the line numbers in the top bar, this is the matrix
@@ -526,6 +555,15 @@ struct Shot {
     /// The range drawing under test.
     selection_style: SelectionStyle,
     help: bool,
+    /// Ticket 09: the rows inside a line and the document panel.
+    panel: DocPanel,
+    doc_view: DocView,
+    chords: bool,
+    part_colours: bool,
+    /// A hover to force, so a screenshot can show the cross-highlight.
+    forced_hover: Option<Hover>,
+    /// A layer to hide, to show that a hidden list stays listed but disabled.
+    hide_layer: Option<usize>,
 }
 
 fn shots() -> Vec<Shot> {
@@ -545,6 +583,12 @@ fn shots() -> Vec<Shot> {
         select_mark: false,
         selection_style: SelectionStyle::Brackets,
         help: false,
+        panel: DocPanel::Off,
+        doc_view: DocView::Structure,
+        chords: false,
+        part_colours: true,
+        forced_hover: None,
+        hide_layer: None,
     };
     let mut shots = Vec::new();
     let mut add = |name: &'static str, mutate: &dyn Fn(&mut Shot)| {
@@ -564,6 +608,12 @@ fn shots() -> Vec<Shot> {
             select_mark: plain.select_mark,
             selection_style: plain.selection_style,
             help: plain.help,
+            panel: plain.panel,
+            doc_view: plain.doc_view,
+            chords: plain.chords,
+            part_colours: plain.part_colours,
+            forced_hover: plain.forced_hover,
+            hide_layer: plain.hide_layer,
         };
         mutate(&mut shot);
         shots.push(shot);
@@ -701,6 +751,76 @@ fn shots() -> Vec<Shot> {
     add("23-help", &|shot| {
         shot.help = true;
     });
+    // Ticket 09: the canvas views, the rows inside a line, and the document panel.
+    add("24-layout-fit-chords", &|shot| {
+        shot.look = Look::Blocks;
+        shot.chords = true;
+        shot.line_height = 64.0;
+        shot.span = 0.0;
+        shot.selection = None;
+        shot.loop_secs = None;
+    });
+    add("25-layout-fit-chords-high", &|shot| {
+        shot.look = Look::Blocks;
+        shot.chords = true;
+        shot.line_height = 140.0;
+        shot.span = 20.0;
+        shot.selection = None;
+        shot.loop_secs = None;
+    });
+    add("26-layout-panel-right", &|shot| {
+        shot.look = Look::Blocks;
+        shot.panel = DocPanel::Right;
+        shot.chords = true;
+        shot.line_height = 56.0;
+        shot.span = 0.0;
+        shot.selection = None;
+        shot.loop_secs = None;
+    });
+    add("27-layout-panel-bottom", &|shot| {
+        shot.look = Look::Blocks;
+        shot.panel = DocPanel::Bottom;
+        shot.chords = true;
+        shot.line_height = 64.0;
+        shot.span = 0.0;
+        shot.selection = None;
+        shot.loop_secs = None;
+    });
+    add("29-layout-neutral-parts", &|shot| {
+        shot.look = Look::Blocks;
+        shot.panel = DocPanel::Right;
+        shot.doc_view = DocView::Marks;
+        shot.chords = false;
+        shot.part_colours = false;
+        shot.line_height = 64.0;
+        shot.span = 0.0;
+        shot.selection = None;
+        shot.loop_secs = None;
+        // The second list is switched off: it stays listed, greyed out and not clickable.
+        shot.hide_layer = Some(1);
+    });
+    add("30-hover-chord", &|shot| {
+        shot.look = Look::Blocks;
+        shot.panel = DocPanel::Right;
+        shot.doc_view = DocView::Structure;
+        shot.chords = true;
+        shot.line_height = 72.0;
+        shot.span = 16.0;
+        shot.selection = None;
+        shot.loop_secs = None;
+        // The same chord, lit on the canvas and in the panel.
+        shot.forced_hover = Some(Hover::Chord(model::PART_A, 1));
+    });
+    add("28-layout-panel-marks", &|shot| {
+        shot.look = Look::Blocks;
+        shot.panel = DocPanel::Right;
+        shot.doc_view = DocView::Marks;
+        shot.chords = true;
+        shot.line_height = 64.0;
+        shot.span = 0.0;
+        shot.selection = None;
+        shot.loop_secs = None;
+    });
     shots
 }
 
@@ -709,6 +829,7 @@ impl Prototype {
         let structure = model::demo_structure(peaks.duration, 7);
         let duration = structure.duration();
         let layers = model::demo_layers(&structure, duration, 7);
+        let notes = workspace::demo_notes(&structure);
         let playhead = (duration * 0.38).min(duration - 1.0);
         let occurrence = structure.occurrence_at(playhead).unwrap_or(0);
         let loop_range = Some((
@@ -763,6 +884,18 @@ impl Prototype {
             rendered_frames: 0,
             capture_span: None,
             capture: None,
+            panel: DocPanel::Right,
+            doc_view: DocView::Structure,
+            tracks: Tracks::default(),
+            notes,
+            solo_layer: None,
+            part_colours: true,
+            hover: None,
+            last_canvas_width: 0.0,
+            forced_hover: None,
+            palette_open: false,
+            palette_query: String::new(),
+            palette_cursor: 0,
         }
     }
 
@@ -793,6 +926,7 @@ impl Prototype {
                 self.structure = model::demo_structure(duration, 7);
                 self.apply_part_palette();
                 self.layers = model::demo_layers(&self.structure, duration, 7);
+                self.notes = workspace::demo_notes(&self.structure);
                 self.session = Session {
                     playhead: 0.0,
                     ..Session::default()
@@ -842,6 +976,14 @@ impl Prototype {
         };
         self.selection_style = shot.selection_style;
         self.show_help = shot.help;
+        self.panel = shot.panel;
+        self.doc_view = shot.doc_view;
+        self.tracks.chords = shot.chords;
+        self.part_colours = shot.part_colours;
+        self.forced_hover = shot.forced_hover;
+        for (index, layer) in self.layers.iter_mut().enumerate() {
+            layer.visible = Some(index) != shot.hide_layer;
+        }
         self.playing = false;
         self.selected_mark = None;
         self.dragging_mark = None;
@@ -884,15 +1026,18 @@ impl Prototype {
         } else {
             egui::Theme::Light
         });
+        self.hover = self.forced_hover;
         self.animate_scroll(&ctx);
         self.advance_clock(&ctx);
         self.keyboard(&ctx);
         self.top_bar(ui);
         self.rail(ui);
+        self.document_panel(ui);
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(p.bg))
             .show(ui, |ui| self.waveform(ui));
         self.hint_bar(&ctx);
+        self.command_palette(&ctx);
         self.help_window(&ctx);
         self.capture_step(&ctx);
     }
@@ -936,6 +1081,13 @@ impl Prototype {
     // ------------------------------------------------------------- keyboard
 
     fn keyboard(&mut self, ctx: &egui::Context) {
+        // The command surface owns the keyboard while it is open: in the transcription atelier
+        // the minibuffer is always focused, so the single-letter shortcuts are dead there. That
+        // is one of the things the arrangements are judged on.
+        if self.palette_open {
+            self.palette_keys(ctx);
+            return;
+        }
         if ctx.egui_wants_keyboard_input() {
             return;
         }
@@ -1020,6 +1172,21 @@ impl Prototype {
         }
         if pressed(egui::Key::H) || pressed(egui::Key::Questionmark) {
             self.show_help = !self.show_help;
+        }
+        let command = modifiers.ctrl || modifiers.command;
+        if pressed(egui::Key::Colon) || (command && pressed(egui::Key::K)) {
+            self.open_palette();
+        }
+        // The panel is a layout choice, so it sits on the modifiers rather than the letters the
+        // canvas uses for navigation.
+        for (key, panel) in [
+            (egui::Key::Num1, DocPanel::Off),
+            (egui::Key::Num2, DocPanel::Right),
+            (egui::Key::Num3, DocPanel::Bottom),
+        ] {
+            if pressed(key) && modifiers.alt {
+                self.panel = panel;
+            }
         }
         for (key, breaker) in [
             (egui::Key::Num1, Breaker::TimeGrid),
@@ -1189,7 +1356,7 @@ impl Prototype {
         let time = layout::x_to_time(x, &line, view.zoom);
         let mut best: Option<(f32, usize, f64)> = None;
         for (layer_index, layer) in self.layers.iter().enumerate() {
-            if !layer.visible {
+            if !self.layer_visible(layer_index) {
                 continue;
             }
             for mark in &layer.marks {
@@ -1699,6 +1866,7 @@ impl Prototype {
                         ui.label(egui::RichText::new(error).size(11.0).color(p.loop_colour));
                     }
                 });
+                self.workspace_row(ui);
                 ui.horizontal(|ui| {
                     ui.label(
                         egui::RichText::new("PROTOTYPE VARIABLES")
@@ -1805,7 +1973,7 @@ impl Prototype {
                     if end <= start {
                         continue;
                     }
-                    let colour = self.structure.color_of(index);
+                    let colour = self.part_colour(index);
                     painter.rect_filled(
                         Rect::from_min_max(
                             pos2(rect.left(), y_of(start)),
@@ -1960,6 +2128,15 @@ impl Prototype {
         self.canvas_rect = rect;
         self.canvas_width = (rect.width() - self.gutter()).max(1.0);
         self.rendered_frames = self.rendered_frames.saturating_add(1);
+        // The panel or the window changing the width re-fits the piece: a narrower canvas that
+        // still showed the old span would hide a line's worth of music.
+        if self.opened
+            && self.last_canvas_width > 0.0
+            && (self.canvas_width - self.last_canvas_width).abs() > 1.0
+        {
+            self.fit_to_screen();
+        }
+        self.last_canvas_width = self.canvas_width;
         if !self.opened && self.rendered_frames >= 2 {
             self.opened = true;
             self.fit_to_screen();
@@ -1980,6 +2157,7 @@ impl Prototype {
             self.follow_in(&view, rect);
         }
         self.wheel_controls(ui, response.hovered(), rect);
+        self.hover_on_canvas(ui, &view, rect);
         self.wave_input(&response, &view);
         self.paint_waveform(ui, rect, &view);
     }
@@ -2458,9 +2636,13 @@ impl Prototype {
     ) {
         let p = self.palette();
         let card_width = layout::line_width(line, view.zoom).min(view.wave.width());
+        // The tracks of ticket 09: in the one-canvas arrangement the extra rows live inside the
+        // line, so the canvas keeps the window and the structure stays where it already was
+        // (inside the block). Every other arrangement paints its tracks outside the canvas.
+        let top_rows = self.tracks.per_line_top();
         let wave = Rect::from_min_size(
-            pos2(view.wave.left(), line_rect.top() + 1.0),
-            vec2(card_width, (line_rect.height() - 3.0).max(1.0)),
+            pos2(view.wave.left(), line_rect.top() + 1.0 + top_rows),
+            vec2(card_width, (line_rect.height() - 3.0 - top_rows).max(6.0)),
         );
         painter.rect_filled(
             line_rect,
@@ -2471,6 +2653,9 @@ impl Prototype {
                 p.bg
             },
         );
+        // The band covers the chord row as well: the chords are the top of the part's card, not
+        // a strip floating above it.
+        let card = Rect::from_min_max(pos2(wave.left(), line_rect.top() + 1.0), wave.max);
 
         // The parts clipped to this line, in order.
         let mut segments: Vec<(usize, f64, f64)> = Vec::new();
@@ -2499,22 +2684,22 @@ impl Prototype {
 
         // 1. The part bands. No vertical rule anywhere: the colour change is the boundary.
         for &(occurrence_index, lo, hi) in &segments {
-            let colour = self.structure.color_of(occurrence_index);
+            let colour = self.part_colour(occurrence_index);
             let ignored = self.structure.is_ignored(occurrence_index);
             let x1 = view.wave.left() + layout::time_to_x(lo, line, view.zoom);
             let x2 = view.wave.left() + layout::time_to_x(hi, line, view.zoom);
             match self.look {
                 Look::Wash => {
                     painter.rect_filled(
-                        Rect::from_min_max(pos2(x1, wave.top()), pos2(x2, wave.bottom())),
+                        Rect::from_min_max(pos2(x1, card.top()), pos2(x2, card.bottom())),
                         0.0,
                         alpha(colour, if ignored { 18 } else { 40 }),
                     );
                 }
                 Look::Blocks => {
                     let block = Rect::from_min_max(
-                        pos2(x1 + 2.0, wave.top() + 1.0),
-                        pos2((x2 - 2.0).max(x1 + 3.0), wave.bottom() - 1.0),
+                        pos2(x1 + 2.0, card.top() + 1.0),
+                        pos2((x2 - 2.0).max(x1 + 3.0), card.bottom() - 1.0),
                     );
                     painter.rect_filled(
                         block,
@@ -2524,8 +2709,8 @@ impl Prototype {
                 }
                 Look::Ribbon => {
                     let ribbon = Rect::from_min_max(
-                        pos2(x1, wave.top()),
-                        pos2(x2, wave.top() + ribbon_height),
+                        pos2(x1, card.top()),
+                        pos2(x2, card.top() + ribbon_height),
                     );
                     painter.rect_filled(ribbon, 0.0, colour);
                 }
@@ -2579,9 +2764,39 @@ impl Prototype {
             );
         }
 
+        // 1b. A hovered part, from the canvas or from its header in the panel, is outlined.
+        let hovered = self.hover;
+        for &(occurrence_index, _, _) in &segments {
+            let lit = match hovered {
+                Some(Hover::Occurrence(index)) => index == occurrence_index,
+                Some(other) => {
+                    other.part(&self.structure)
+                        == Some(self.structure.occurrences[occurrence_index].part)
+                }
+                None => false,
+            };
+            if lit {
+                painter.rect_stroke(
+                    card.expand(-1.0),
+                    CornerRadius::same(2),
+                    Stroke::new(1.5, p.text),
+                    StrokeKind::Inside,
+                );
+            }
+        }
+
+        // 2b. The chord labels, over the card the bands painted: they are the top of the part.
+        if top_rows > 0.0 {
+            let row = Rect::from_min_max(
+                pos2(wave.left(), line_rect.top() + 1.0),
+                pos2(wave.right(), wave.top()),
+            );
+            self.paint_chord_row(painter, row, line, view.zoom);
+        }
+
         // 3. Marks and spans of every visible layer.
         for (layer_index, layer) in self.layers.iter().enumerate() {
-            if !layer.visible {
+            if !self.layer_visible(layer_index) {
                 continue;
             }
             let active = layer_index == self.active_layer;
@@ -2655,6 +2870,27 @@ impl Prototype {
                         }
                     }
                 }
+                if self.hover == Some(Hover::Mark(layer_index, mark_index)) {
+                    painter.circle_stroke(pos2(x, wave.top() + 4.0), 6.0, Stroke::new(1.5, p.text));
+                }
+                // A mark can carry a label: it is drawn beside the bead, in a colour that reads
+                // on the block under it.
+                if line_rect.height() > 20.0 {
+                    if let Some(label) = workspace::demo_mark_label(layer_index, mark_index) {
+                        let back = self
+                            .structure
+                            .occurrence_at(*mark)
+                            .map(|occurrence| self.part_colour(occurrence))
+                            .unwrap_or(p.surface);
+                        painter.text(
+                            pos2(x + 8.0, wave.top() + 1.0),
+                            Align2::LEFT_TOP,
+                            label,
+                            FontId::proportional(8.5),
+                            alpha(contrasting_text(back), 230),
+                        );
+                    }
+                }
                 if self.selected_mark == Some((layer_index, *mark)) {
                     painter.circle_stroke(pos2(x, wave.top() + 7.0), 7.0, Stroke::new(1.5, p.text));
                 }
@@ -2664,7 +2900,7 @@ impl Prototype {
         // 4. Part names, at the top of their band.
         if tall_enough {
             for &(occurrence_index, lo, hi) in &segments {
-                let colour = self.structure.color_of(occurrence_index);
+                let colour = self.part_colour(occurrence_index);
                 let x1 = view.wave.left() + layout::time_to_x(lo, line, view.zoom);
                 let x2 = view.wave.left() + layout::time_to_x(hi, line, view.zoom);
                 if x2 - x1 < 26.0 {
