@@ -1,5 +1,9 @@
 # The structure is a business object, not a layer of marks
 
+*Amended by [ADR-0004](0004-the-file-stores-the-factored-structure.md): the structure tiles the
+recording by group occurrences, each holding its part occurrences, rather than by bare part
+occurrences.*
+
 The recording is tiled by occurrences of parts, and the app also has general-purpose marker
 layers for anything the user wants to flag. We keep the two apart: `Structure` owns its
 occurrences, a `Layer` owns its marks, and the structure track is a view over the structure
