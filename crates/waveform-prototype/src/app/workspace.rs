@@ -195,6 +195,32 @@ pub struct NoteEntry {
     pub text: String,
 }
 
+/// Demo labels for the marks, generated from the layer and the mark index: the prototype has no
+/// project file, so a mark's label is content like the notes are.
+pub fn demo_mark_label(layer: usize, index: usize) -> Option<&'static str> {
+    const PHRASES: [&str; 8] = [
+        "head",
+        "turnaround",
+        "run",
+        "held note",
+        "stop-time",
+        "the lick",
+        "vamp",
+        "coda",
+    ];
+    const HARD: [&str; 4] = [
+        "the chord is unclear",
+        "double octave?",
+        "check the bass",
+        "voicing",
+    ];
+    match layer {
+        0 => Some(PHRASES[index % PHRASES.len()]),
+        1 => Some(HARD[index % HARD.len()]),
+        _ => None,
+    }
+}
+
 const NOTE_TEXTS: [&str; 6] = [
     "melody: the 9th, held over the bar",
     "left hand: stride, rootless voicing",
@@ -302,6 +328,23 @@ impl Command {
 }
 
 impl Prototype {
+    /// A layer is drawn and listed when it is visible; `only` hides the others without touching
+    /// their own switch.
+    pub(super) fn layer_visible(&self, index: usize) -> bool {
+        self.layers.get(index).is_some_and(|layer| layer.visible)
+            && self.solo_layer.is_none_or(|solo| solo == index)
+    }
+
+    /// The colour a part is drawn with: its palette hue, or one discreet neutral when the user
+    /// hides the part colours to concentrate on the marks.
+    pub(super) fn part_colour(&self, occurrence: usize) -> Color32 {
+        if self.part_colours {
+            self.structure.color_of(occurrence)
+        } else {
+            self.palette().line_edge
+        }
+    }
+
     pub fn run_command(&mut self, command: Command, ctx: &egui::Context) {
         match command {
             Command::Fit => self.set_canvas(Canvas::Fit),
@@ -404,6 +447,10 @@ impl Prototype {
             ui.separator();
             ui.checkbox(&mut self.tracks.chords, "chords")
                 .on_hover_text("A chord row above every line, at the timecodes the chords have");
+            ui.checkbox(&mut self.part_colours, "part colours")
+                .on_hover_text(
+                    "Off: every part in one discreet neutral, so the marks are what stands out",
+                );
             ui.separator();
             ui.label(egui::RichText::new("panel").size(10.0).color(p.text_dim));
             for panel in DocPanel::all() {
@@ -588,6 +635,15 @@ impl Prototype {
     ) {
         let p = self.palette();
         painter.rect_filled(rect, 0.0, p.surface);
+        // One divider above the chord row, none below: the chords belong to the block under
+        // them, and a line between the two would cut them off from the music they name.
+        painter.line_segment(
+            [
+                pos2(rect.left(), rect.top()),
+                pos2(rect.right(), rect.top()),
+            ],
+            Stroke::new(1.0, alpha(p.line_edge, 200)),
+        );
         let first = self
             .structure
             .occurrences
@@ -606,19 +662,17 @@ impl Prototype {
                 let hi = stop.min(line.end);
                 let x1 = rect.left() + layout::time_to_x(lo, line, zoom);
                 let x2 = rect.left() + layout::time_to_x(hi, line, zoom);
-                let baseline = rect.bottom() - 2.0;
-                painter.line_segment(
-                    [pos2(x1 + 1.0, baseline), pos2(x2 - 1.0, baseline)],
-                    Stroke::new(1.0, alpha(p.text_dim, 110)),
-                );
                 if x2 - x1 > 18.0 {
-                    painter.text(
-                        pos2(x1 + 3.0, rect.top() + 1.0),
-                        Align2::LEFT_TOP,
-                        label,
-                        FontId::monospace(8.5),
-                        alpha(p.text, 225),
+                    // A chip behind the label: the chord row is now the top of the part's card,
+                    // so the label has to read on whatever colour is under it.
+                    let galley =
+                        painter.layout_no_wrap(label.to_owned(), FontId::monospace(8.5), p.text);
+                    let chip = Rect::from_min_size(
+                        pos2(x1 + 3.0, rect.center().y - galley.size().y * 0.5 - 1.0),
+                        galley.size() + vec2(4.0, 2.0),
                     );
+                    painter.rect_filled(chip, CornerRadius::same(2), alpha(p.surface, 205));
+                    painter.galley(chip.min + vec2(2.0, 1.0), galley, p.text);
                 }
             }
         }
@@ -659,44 +713,19 @@ impl Prototype {
     /// The written form: one block per part, with the order the parts are played in in the
     /// margin. The structure is the arrangement, the parts are the music.
     fn document(&mut self, ui: &mut egui::Ui) {
-        let p = self.palette();
+        // The tabs say which view it is; no title above them repeating it.
         ui.horizontal(|ui| {
-            ui.label(
-                egui::RichText::new(match self.doc_view {
-                    DocView::Structure => "WRITTEN FORM",
-                    DocView::Markers => "MARKERS",
-                })
-                .size(9.0)
-                .color(p.text_dim),
-            );
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                for view in DocView::all().into_iter().rev() {
-                    if ui
-                        .selectable_label(self.doc_view == view, view.label())
-                        .on_hover_text(view.hint())
-                        .clicked()
-                    {
-                        self.doc_view = view;
-                    }
+            for view in DocView::all() {
+                if ui
+                    .selectable_label(self.doc_view == view, view.label())
+                    .on_hover_text(view.hint())
+                    .clicked()
+                {
+                    self.doc_view = view;
                 }
-            });
-        });
-        let stats = match self.doc_view {
-            DocView::Structure => format!(
-                "{} parts · {} passes · generated, nothing is stored",
-                self.structure.parts.len(),
-                self.structure.occurrences.len()
-            ),
-            DocView::Markers => {
-                let marks: usize = self.layers.iter().map(|layer| layer.marks.len()).sum();
-                format!(
-                    "{} layers · {marks} marks · editing stays in ticket 16",
-                    self.layers.len()
-                )
             }
-        };
-        ui.label(egui::RichText::new(stats).size(9.5).color(p.text_dim));
-        ui.add_space(4.0);
+        });
+        ui.add_space(2.0);
         match self.doc_view {
             DocView::Structure => self.structure_view(ui),
             DocView::Markers => self.markers_view(ui),
@@ -704,122 +733,96 @@ impl Prototype {
     }
 
     fn structure_view(&mut self, ui: &mut egui::Ui) {
-        // Two fixed columns rather than nested panels: a nested `Panel` claims space from the
-        // window, not from this panel, and a scroll area that asks for all the width in an
-        // unbounded row makes the whole panel wide. Both mistakes ate the canvas.
-        let height = ui.available_height();
-        ui.horizontal_top(|ui| {
-            let margin = vec2(84.0, height);
-            ui.allocate_ui_with_layout(margin, egui::Layout::top_down(egui::Align::LEFT), |ui| {
-                self.occurrence_margin(ui)
-            });
-            ui.separator();
-            let rest = vec2(ui.available_width(), height);
-            ui.allocate_ui_with_layout(rest, egui::Layout::top_down(egui::Align::LEFT), |ui| {
-                egui::ScrollArea::vertical()
-                    .id_salt("written-form")
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| self.part_blocks(ui));
-            });
-        });
+        egui::ScrollArea::vertical()
+            .id_salt("written-form")
+            .auto_shrink([false, false])
+            .show(ui, |ui| self.part_blocks(ui));
     }
 
-    /// The layers and their marks, one block per layer, each in its own colour: a round chip
-    /// where the structure uses a square one, because a mark is an instant and a part is a span.
+    /// The layers and their marks: one line per mark, its timecode and its label, with a switch
+    /// per layer and a way to show one layer alone.
     fn markers_view(&mut self, ui: &mut egui::Ui) {
         let p = self.palette();
         let mut seek_to = None;
+        let mut toggle_visible: Option<usize> = None;
+        let mut toggle_solo: Option<usize> = None;
         egui::ScrollArea::vertical()
             .id_salt("marker-lists")
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                for layer in &self.layers {
+                for (index, layer) in self.layers.iter().enumerate() {
                     ui.horizontal(|ui| {
                         let (rect, _) = ui.allocate_exact_size(vec2(9.0, 9.0), Sense::hover());
                         ui.painter().circle_filled(rect.center(), 4.0, layer.color);
-                        ui.label(
-                            egui::RichText::new(&layer.name)
-                                .size(11.5)
-                                .strong()
-                                .color(p.text),
-                        );
+                        ui.label(egui::RichText::new(&layer.name).size(11.5).strong().color(
+                            if self.layer_visible(index) {
+                                p.text
+                            } else {
+                                p.text_dim
+                            },
+                        ));
+                        let shown = self.layer_visible(index);
+                        if ui
+                            .selectable_label(shown, if shown { "shown" } else { "hidden" })
+                            .on_hover_text("Show or hide this list of marks on the canvas")
+                            .clicked()
+                        {
+                            toggle_visible = Some(index);
+                        }
+                        let alone = self.solo_layer == Some(index);
+                        if ui
+                            .selectable_label(alone, "only")
+                            .on_hover_text("Show this list alone, the others stay as they are")
+                            .clicked()
+                        {
+                            toggle_solo = Some(index);
+                        }
                         ui.label(
                             egui::RichText::new(format!("{} marks", layer.marks.len()))
                                 .size(9.5)
                                 .color(p.text_dim),
                         );
-                        if !layer.visible {
-                            ui.label(
-                                egui::RichText::new("hidden")
-                                    .size(9.5)
-                                    .italics()
-                                    .color(p.text_dim),
-                            );
-                        }
                     });
-                    ui.horizontal_wrapped(|ui| {
-                        for mark in &layer.marks {
-                            let label = egui::RichText::new(layout::timecode(*mark))
-                                .size(10.0)
-                                .monospace()
-                                .color(p.text);
-                            if ui
-                                .add(egui::Button::new(label).small())
-                                .on_hover_text("Seek to this mark")
-                                .clicked()
-                            {
-                                seek_to = Some(*mark);
-                            }
+                    for (mark_index, mark) in layer.marks.iter().enumerate() {
+                        if !self.layer_visible(index) {
+                            break;
                         }
-                    });
-                    ui.add_space(6.0);
-                    ui.separator();
+                        let label = workspace::demo_mark_label(index, mark_index).unwrap_or("");
+                        let text = egui::RichText::new(format!(
+                            "{:>7}  {}",
+                            layout::timecode(*mark),
+                            label
+                        ))
+                        .size(10.0)
+                        .monospace()
+                        .color(p.text);
+                        if ui
+                            .add(egui::Button::new(text).small().fill(Color32::TRANSPARENT))
+                            .on_hover_text("Seek to this mark")
+                            .clicked()
+                        {
+                            seek_to = Some(*mark);
+                        }
+                    }
                     ui.add_space(4.0);
+                    ui.separator();
+                    ui.add_space(2.0);
                 }
             });
         if let Some(time) = seek_to {
             self.seek(time);
         }
-    }
-
-    /// The execution order, in the margin: one entry per pass, clickable.
-    fn occurrence_margin(&mut self, ui: &mut egui::Ui) {
-        let p = self.palette();
-        let mut seek_to = None;
-        ui.vertical(|ui| {
-            ui.label(egui::RichText::new("ORDER").size(8.5).color(p.text_dim));
-            ui.add_space(2.0);
-            egui::ScrollArea::vertical()
-                .id_salt("order")
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
-                    for (index, occurrence) in self.structure.occurrences.iter().enumerate() {
-                        let part = &self.structure.parts[occurrence.part];
-                        let playing = self.session.playhead >= occurrence.start
-                            && self.session.playhead < self.structure.end_of(index);
-                        let mut rich = egui::RichText::new(format!(
-                            "{}  {}",
-                            layout::timecode(occurrence.start),
-                            part.name
-                        ))
-                        .size(9.5)
-                        .monospace();
-                        rich = if playing {
-                            rich.color(p.text).strong()
-                        } else {
-                            rich.color(part.color)
-                        };
-                        if ui
-                            .add(egui::Label::new(rich).sense(Sense::click()))
-                            .clicked()
-                        {
-                            seek_to = Some(occurrence.start);
-                        }
-                    }
-                });
-        });
-        if let Some(time) = seek_to {
-            self.seek(time);
+        if let Some(index) = toggle_visible {
+            if let Some(layer) = self.layers.get_mut(index) {
+                layer.visible = !layer.visible;
+            }
+        }
+        if let Some(index) = toggle_solo {
+            self.solo_layer = if self.solo_layer == Some(index) {
+                None
+            } else {
+                Some(index)
+            };
         }
     }
 
@@ -839,27 +842,33 @@ impl Prototype {
             if passes == 0 {
                 continue;
             }
-            // A part of the written form: name, length of one pass, how often it is played.
-            ui.horizontal(|ui| {
-                let (rect, _) = ui.allocate_exact_size(vec2(9.0, 9.0), Sense::hover());
-                ui.painter().rect_filled(rect, 2.0, part.color);
-                ui.label(
-                    egui::RichText::new(&part.name)
-                        .size(11.5)
-                        .strong()
-                        .color(p.text),
-                );
-                ui.label(
-                    egui::RichText::new(format!(
-                        "{:.1} s · {} {}",
-                        part.nominal,
-                        passes,
-                        if passes == 1 { "pass" } else { "passes" }
-                    ))
-                    .size(9.5)
-                    .color(p.text_dim),
-                );
-            });
+            // The part's header is a button: a square chip, its name, and a click that seeks to
+            // the occurrence of that part nearest the playhead.
+            let header = ui
+                .scope(|ui| {
+                    ui.spacing_mut().button_padding = vec2(6.0, 4.0);
+                    ui.horizontal(|ui| {
+                        ui.label(egui::RichText::new("■").size(9.0).color(part.color));
+                        ui.add(
+                            egui::Button::new(
+                                egui::RichText::new(&part.name)
+                                    .size(11.5)
+                                    .strong()
+                                    .color(p.text),
+                            )
+                            .small()
+                            .fill(Color32::TRANSPARENT),
+                        )
+                    })
+                    .inner
+                })
+                .inner;
+            if header
+                .on_hover_text("Seek to this part in the occurrence nearest the playhead")
+                .clicked()
+            {
+                seek_to = Some((index, 0.0));
+            }
             // The chord line of the part, at the timecodes the chords have.
             if part.chords.is_empty() {
                 ui.label(
@@ -870,6 +879,7 @@ impl Prototype {
                 );
             } else {
                 ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().button_padding = vec2(4.0, 5.0);
                     for chord in &part.chords {
                         if ui
                             .add(

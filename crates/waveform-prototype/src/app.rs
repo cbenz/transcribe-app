@@ -466,6 +466,10 @@ pub struct Prototype {
     pub detail_offset: f64,
     /// Generated notes of the written form, one block per part.
     pub notes: Vec<NoteEntry>,
+    /// One layer shown alone, the others hidden without touching their own switch.
+    pub solo_layer: Option<usize>,
+    /// Whether the parts keep their palette colours or fall back to one neutral tint.
+    pub part_colours: bool,
     /// Whether the command palette (or the minibuffer) owns the keyboard.
     pub palette_open: bool,
     pub palette_query: String,
@@ -554,6 +558,7 @@ struct Shot {
     panel: DocPanel,
     doc_view: DocView,
     chords: bool,
+    part_colours: bool,
     detail_offset: f64,
 }
 
@@ -578,6 +583,7 @@ fn shots() -> Vec<Shot> {
         panel: DocPanel::Off,
         doc_view: DocView::Structure,
         chords: false,
+        part_colours: true,
         detail_offset: 0.0,
     };
     let mut shots = Vec::new();
@@ -602,6 +608,7 @@ fn shots() -> Vec<Shot> {
             panel: plain.panel,
             doc_view: plain.doc_view,
             chords: plain.chords,
+            part_colours: plain.part_colours,
             detail_offset: plain.detail_offset,
         };
         mutate(&mut shot);
@@ -797,6 +804,18 @@ fn shots() -> Vec<Shot> {
         shot.selection = None;
         shot.loop_secs = None;
     });
+    add("32-layout-neutral-parts", &|shot| {
+        shot.look = Look::Blocks;
+        shot.canvas = Canvas::Fit;
+        shot.panel = DocPanel::Right;
+        shot.doc_view = DocView::Markers;
+        shot.chords = false;
+        shot.part_colours = false;
+        shot.line_height = 64.0;
+        shot.span = 0.0;
+        shot.selection = None;
+        shot.loop_secs = None;
+    });
     add("31-layout-panel-markers", &|shot| {
         shot.look = Look::Blocks;
         shot.canvas = Canvas::Fit;
@@ -887,6 +906,8 @@ impl Prototype {
             tracks: Tracks::default(),
             detail_offset: 0.0,
             notes,
+            solo_layer: None,
+            part_colours: true,
             palette_open: false,
             palette_query: String::new(),
             palette_cursor: 0,
@@ -975,6 +996,7 @@ impl Prototype {
         self.panel = shot.panel;
         self.doc_view = shot.doc_view;
         self.tracks.chords = shot.chords;
+        self.part_colours = shot.part_colours;
         self.detail_offset = shot.detail_offset;
         self.playing = false;
         self.selected_mark = None;
@@ -1360,7 +1382,7 @@ impl Prototype {
         let time = layout::x_to_time(x, &line, view.zoom);
         let mut best: Option<(f32, usize, f64)> = None;
         for (layer_index, layer) in self.layers.iter().enumerate() {
-            if !layer.visible {
+            if !self.layer_visible(layer_index) {
                 continue;
             }
             for mark in &layer.marks {
@@ -1977,7 +1999,7 @@ impl Prototype {
                     if end <= start {
                         continue;
                     }
-                    let colour = self.structure.color_of(index);
+                    let colour = self.part_colour(index);
                     painter.rect_filled(
                         Rect::from_min_max(
                             pos2(rect.left(), y_of(start)),
@@ -2647,13 +2669,9 @@ impl Prototype {
                 p.bg
             },
         );
-        if top_rows > 0.0 {
-            let row = Rect::from_min_max(
-                pos2(wave.left(), line_rect.top() + 1.0),
-                pos2(wave.right(), wave.top()),
-            );
-            self.paint_chord_row(painter, row, line, view.zoom);
-        }
+        // The band covers the chord row as well: the chords are the top of the part's card, not
+        // a strip floating above it.
+        let card = Rect::from_min_max(pos2(wave.left(), line_rect.top() + 1.0), wave.max);
 
         // The parts clipped to this line, in order.
         let mut segments: Vec<(usize, f64, f64)> = Vec::new();
@@ -2682,22 +2700,22 @@ impl Prototype {
 
         // 1. The part bands. No vertical rule anywhere: the colour change is the boundary.
         for &(occurrence_index, lo, hi) in &segments {
-            let colour = self.structure.color_of(occurrence_index);
+            let colour = self.part_colour(occurrence_index);
             let ignored = self.structure.is_ignored(occurrence_index);
             let x1 = view.wave.left() + layout::time_to_x(lo, line, view.zoom);
             let x2 = view.wave.left() + layout::time_to_x(hi, line, view.zoom);
             match self.look {
                 Look::Wash => {
                     painter.rect_filled(
-                        Rect::from_min_max(pos2(x1, wave.top()), pos2(x2, wave.bottom())),
+                        Rect::from_min_max(pos2(x1, card.top()), pos2(x2, card.bottom())),
                         0.0,
                         alpha(colour, if ignored { 18 } else { 40 }),
                     );
                 }
                 Look::Blocks => {
                     let block = Rect::from_min_max(
-                        pos2(x1 + 2.0, wave.top() + 1.0),
-                        pos2((x2 - 2.0).max(x1 + 3.0), wave.bottom() - 1.0),
+                        pos2(x1 + 2.0, card.top() + 1.0),
+                        pos2((x2 - 2.0).max(x1 + 3.0), card.bottom() - 1.0),
                     );
                     painter.rect_filled(
                         block,
@@ -2707,8 +2725,8 @@ impl Prototype {
                 }
                 Look::Ribbon => {
                     let ribbon = Rect::from_min_max(
-                        pos2(x1, wave.top()),
-                        pos2(x2, wave.top() + ribbon_height),
+                        pos2(x1, card.top()),
+                        pos2(x2, card.top() + ribbon_height),
                     );
                     painter.rect_filled(ribbon, 0.0, colour);
                 }
@@ -2762,9 +2780,18 @@ impl Prototype {
             );
         }
 
+        // 2b. The chord labels, over the card the bands painted: they are the top of the part.
+        if top_rows > 0.0 {
+            let row = Rect::from_min_max(
+                pos2(wave.left(), line_rect.top() + 1.0),
+                pos2(wave.right(), wave.top()),
+            );
+            self.paint_chord_row(painter, row, line, view.zoom);
+        }
+
         // 3. Marks and spans of every visible layer.
         for (layer_index, layer) in self.layers.iter().enumerate() {
-            if !layer.visible {
+            if !self.layer_visible(layer_index) {
                 continue;
             }
             let active = layer_index == self.active_layer;
@@ -2838,6 +2865,24 @@ impl Prototype {
                         }
                     }
                 }
+                // A mark can carry a label: it is drawn beside the bead, in a colour that reads
+                // on the block under it.
+                if line_rect.height() > 20.0 {
+                    if let Some(label) = workspace::demo_mark_label(layer_index, mark_index) {
+                        let back = self
+                            .structure
+                            .occurrence_at(*mark)
+                            .map(|occurrence| self.part_colour(occurrence))
+                            .unwrap_or(p.surface);
+                        painter.text(
+                            pos2(x + 8.0, wave.top() + 1.0),
+                            Align2::LEFT_TOP,
+                            label,
+                            FontId::proportional(8.5),
+                            alpha(contrasting_text(back), 230),
+                        );
+                    }
+                }
                 if self.selected_mark == Some((layer_index, *mark)) {
                     painter.circle_stroke(pos2(x, wave.top() + 7.0), 7.0, Stroke::new(1.5, p.text));
                 }
@@ -2847,7 +2892,7 @@ impl Prototype {
         // 4. Part names, at the top of their band.
         if tall_enough {
             for &(occurrence_index, lo, hi) in &segments {
-                let colour = self.structure.color_of(occurrence_index);
+                let colour = self.part_colour(occurrence_index);
                 let x1 = view.wave.left() + layout::time_to_x(lo, line, view.zoom);
                 let x2 = view.wave.left() + layout::time_to_x(hi, line, view.zoom);
                 if x2 - x1 < 26.0 {

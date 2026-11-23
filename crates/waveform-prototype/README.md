@@ -110,10 +110,16 @@ like the structure already did.
 
 | Row | What it shows |
 |---|---|
-| chords | a chord row above the waveform, labels at the attack and a hairline carried to the next chord |
+| chords | a chord row at the **top of the part's card**: the band colour runs up behind the chords, so a chord reads as belonging to the music under it, not as a strip floating above it |
 
 A row costs its height on **every** line at once: at a fixed line height, one row turns a 12-line
 fit into a 10-line fit. The row is off by default.
+
+**Marks show their label.** A mark can carry one (`demo_mark_label`, generated like the notes);
+it is drawn beside the bead, in a colour that reads on the part under it.
+
+**Part colours can be muted.** `part colours` in the workspace row paints every part with one
+discreet neutral, so the marks and their labels are what stands out. The minimap follows.
 
 A fake spectrogram row sat below the waveform in the first build and was removed: it was not a
 spectrum but a piano-roll-shaped noise, and it earned nothing. Reading notes — on a segment, on a
@@ -121,17 +127,17 @@ part, or from a mark, and whether a score can be read at all in a strip under th
 on zoom — is its own question, not this ticket's. It shares the map's fog with note entry.
 
 **The document is a resizable panel, not a mode.** `panel` chooses `off`, `right` or `bottom`
-(380 px or 240 px to start with, dragged to taste); `alt`+`1` `2` `3` from the keyboard. It has
-**two views**, switched at its top right:
+(380 px or 240 px to start with, dragged to taste); `alt`+`1` `2` `3` from the keyboard. Two tabs
+at its top left, and nothing above them:
 
-- **structure** — the written form: one block per part, a square chip of its colour, its length of
-  one pass, its pass count, its chords as buttons, its notes as lines. Clicking a chord or a note
-  seeks to that offset in the pass nearest the playhead; the chords carry no timecode in the
-  panel (it is in the tooltip), they read as what they are, the part's chord list. The order the
-  parts are played in sits in the margin, one clickable entry per pass.
+- **structure** — the written form: one block per part, a header that is a button (square chip and
+  name, clicking seeks to that part's occurrence nearest the playhead), then its chords as
+  buttons and its notes as lines. A chord carries no timecode in the panel — it is in the
+  tooltip — so a block reads as a chord chart, not as a table.
 - **markers** — one block per layer, a **round** chip of its colour where the structure uses a
-  square one, and the marks as buttons with their timecodes. Reading only: the editing gestures
-  stay in ticket 16.
+  square one, then **one line per mark**: its timecode and its label, as a button that seeks. Per
+  layer: `shown`/`hidden` (the same switch as the top bar) and `only`, which shows that layer
+  alone without touching the others' switches.
 
 The panel is where a marks or structure editor goes next (ticket 16), and where the archived
 Transcrinote had its navigation panel; here the structure is the first view rather than a list.
@@ -139,7 +145,8 @@ The mode version built first — an atelier that replaces the canvas, with a min
 dropped: a document split to the right keeps the music in sight.
 
 **The chords belong to the part, not to the pass.** `Part` carries `chords: Vec<Chord>` (an offset
-and a label) and a nominal length, so two passes of A have the same chords and the same length,
+and a label) and a nominal length, so two occurrences of A have the same chords and the same
+length,
 and their attacks are free — 3.4 s, 4.1 s, 6.9 s — because v1 has no tempo, no bar and no beat to
 snap to. The demo notes follow the same rule: written once per part, played at every pass.
 
@@ -151,8 +158,8 @@ by typing, with `↑↓` and `enter`, over the canvas. A minibuffer at the botto
 was built with the mode version and dropped with it: a permanent text field swallows the
 single-letter keys the canvas navigation wants.
 
-Screenshots 24 to 31 cover the two views, the chord row, the panel on either side, and both
-panel views.
+Screenshots 24 to 32 cover the two canvas views, the chord row, the panel on either side, both
+panel views, and the neutral part colours.
 
 ## Prototype variables
 
@@ -286,11 +293,16 @@ The verdict belongs to the author and lives in the issue. What the prototype mak
 - **A panel earns a view switch.** The same dock holds the written form and the marker lists; the
   shape (square chip for a part, round chip for a layer, buttons for chords and marks) is what
   makes the two readable side by side without a legend.
+- **A divider between a chord row and the music cuts the two apart.** The chords belong to the
+  card: the band colour has to run up behind them, and the label needs a chip of its own rather
+  than a hairline under the row.
+- **A mark's label pays for itself on the canvas** as soon as the part colours are muted: without
+  it, ten beads per line are indistinguishable; with it, the canvas reads like annotated music.
 - **The chords read where the music is.** A chord row above each line moves with the music and
   keeps the eye in one place; the chords as a strip were a second axis to keep in sight.
 - **A chord grid is not a regular grid.** Real content puts an A of 19.4 s with attacks at 0, 5.4,
   12.2 and 17.8 s. A generator stepping two seconds produced a shape no transcription ever has,
-  and two passes of the same part disagreeing made the model wrong, not the drawing.
+  and two occurrences of the same part disagreeing made the model wrong, not the drawing.
 - **A document of the written form beats a list of everything.** The first pass was a flat list of
   marks sorted by time; it lost the structure and said nothing about what a note belongs to. Per
   part, with the execution order in the margin, is the shape that survives repeats.

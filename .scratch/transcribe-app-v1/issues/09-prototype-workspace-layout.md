@@ -82,3 +82,21 @@ Second round, after the author used it:
 Still open: does mono-line earn its keep without a decided horizontal offset (and then a scrollbar
 or a follow rule for a long piece)? Is the order margin worth its 84 px? Does the panel need a
 default width larger than 380 px?
+
+Third round, after a second session:
+
+- The chord row is now the top of the part's card: the band colour runs up behind it and the
+  label sits on its own chip. The hairline under the chords made them read as detached.
+- The panel lost its `ORDER` margin (redundant with the blocks) and its title row: two tabs at
+  the top left say which view it is.
+- A part header is a button (square chip, name, seeks to the nearest occurrence of that part);
+  the length in seconds and the occurrence count are gone — the word "passe" was mine, the
+  glossary word is *occurrence*, and a chart does not need either number.
+- Chord buttons got room above and below and less on the sides; no timecode in the label.
+- The markers view lists **one mark per line**, timecode and label, with a `shown`/`hidden` switch
+  and an `only` per layer (hide the others without changing their switches).
+- Marks draw their label on the canvas beside the bead, and `part colours` mutes every part to
+  one neutral so the marks are what stands out.
+
+What is *not* this ticket, and where it went: entering a mark's label or a tag is a mark editing
+gesture, recorded in ticket 16; tags themselves stay in the map's phrase-tag fog.
