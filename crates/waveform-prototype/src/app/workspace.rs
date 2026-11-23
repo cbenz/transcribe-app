@@ -151,24 +151,50 @@ impl Tracks {
     }
 }
 
+/// What the pointer is on, in the panel or on the canvas. One value for the whole window, so a
+/// hover in one place can light the same thing up in the other.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Hover {
+    /// A part, from its header in the panel.
+    Part(usize),
+    /// One pass of a part, from the canvas.
+    Occurrence(usize),
+    /// A chord attack of a part.
+    Chord(usize, usize),
+    /// A mark of a layer.
+    Mark(usize, usize),
+}
+
+impl Hover {
+    /// The part this hover belongs to, when it has one: the panel groups by part.
+    pub fn part(self, structure: &Structure) -> Option<usize> {
+        match self {
+            Hover::Part(part) => Some(part),
+            Hover::Occurrence(index) => structure.occurrences.get(index).map(|it| it.part),
+            Hover::Chord(part, _) => Some(part),
+            Hover::Mark(_, _) => None,
+        }
+    }
+}
+
 /// What the document panel shows. The dock is one; the views inside it are the question.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum DocView {
     /// The written form: one block per part, its chords, its notes, the order in the margin.
     Structure,
     /// The layers and their marks, as the panel of the archived Transcrinote did.
-    Markers,
+    Marks,
 }
 
 impl DocView {
     pub fn all() -> [DocView; 2] {
-        [DocView::Structure, DocView::Markers]
+        [DocView::Structure, DocView::Marks]
     }
 
     pub fn label(self) -> &'static str {
         match self {
             DocView::Structure => "structure",
-            DocView::Markers => "markers",
+            DocView::Marks => "marks",
         }
     }
 
@@ -177,7 +203,7 @@ impl DocView {
             DocView::Structure => {
                 "The written form: parts, their chords and notes, the play order in the margin."
             }
-            DocView::Markers => {
+            DocView::Marks => {
                 "The layers and their marks, one block per layer, each in its own colour. \
                  The editing gestures stay in ticket 16."
             }
@@ -379,7 +405,7 @@ impl Prototype {
     /// Chords of one occurrence, in absolute time: each chord holds until the next one, and
     /// the last holds to the end of the pass. A part shorter than its grid drops the chords
     /// that fall outside it.
-    pub(super) fn occurrence_chords(&self, index: usize) -> Vec<(f64, f64, &str)> {
+    pub(super) fn occurrence_chords(&self, index: usize) -> Vec<(usize, f64, f64, &str)> {
         let occurrence = &self.structure.occurrences[index];
         let part = &self.structure.parts[occurrence.part];
         let end = self.structure.end_of(index);
@@ -392,10 +418,67 @@ impl Prototype {
                 .map_or(end, |next| occurrence.start + next.offset)
                 .min(end);
             if stop > start && start < end {
-                chords.push((start, stop, chord.label.as_str()));
+                chords.push((position, start, stop, chord.label.as_str()));
             }
         }
         chords
+    }
+
+    /// What is under the pointer on the canvas: a chord in the chord row, a mark's bead, or the
+    /// part's card. Called once a frame, before the panel of the next frame reads it.
+    pub(super) fn hover_on_canvas(&mut self, ui: &egui::Ui, view: &View, rect: Rect) {
+        let Some(pos) = ui.input(|i| i.pointer.hover_pos()) else {
+            return;
+        };
+        if !rect.contains(pos) {
+            return;
+        }
+        let row = ((pos.y - rect.top() + view.scroll) / view.line_height).floor();
+        if row < 0.0 {
+            return;
+        }
+        let Some(line) = view.lines.get(row as usize) else {
+            return;
+        };
+        let row_top = rect.top() + row * view.line_height - view.scroll;
+        let time = layout::x_to_time(pos.x - view.wave.left(), line, view.zoom);
+        let (region_start, region_end) = self.region();
+        if time < region_start || time > region_end {
+            return;
+        }
+        // The chord row: the part at that instant, and the chord holding at that instant.
+        let chord_row = self.tracks.per_line_top();
+        if chord_row > 0.0 && pos.y < row_top + 1.0 + chord_row {
+            if let Some(occurrence) = self.structure.occurrence_at(time) {
+                let part = self.structure.occurrences[occurrence].part;
+                for (index, start, stop, _) in self.occurrence_chords(occurrence) {
+                    if time >= start && time < stop {
+                        self.hover = Some(Hover::Chord(part, index));
+                        return;
+                    }
+                }
+            }
+            return;
+        }
+        // A mark's bead wins over the card it sits on.
+        for (layer_index, layer) in self.layers.iter().enumerate() {
+            if !self.layer_visible(layer_index) {
+                continue;
+            }
+            for (mark_index, mark) in layer.marks.iter().enumerate() {
+                if *mark < line.start || *mark >= line.end {
+                    continue;
+                }
+                let x = view.wave.left() + layout::time_to_x(*mark, line, view.zoom);
+                if (pos.x - x).abs() <= 6.0 {
+                    self.hover = Some(Hover::Mark(layer_index, mark_index));
+                    return;
+                }
+            }
+        }
+        if let Some(index) = self.structure.occurrence_at(time) {
+            self.hover = Some(Hover::Occurrence(index));
+        }
     }
 
     /// Seek to an offset inside a part: the occurrence nearest the playhead, so clicking a note
@@ -546,6 +629,7 @@ impl Prototype {
                 self.canvas_height = rect.height();
                 ui.painter().rect_filled(rect, 0.0, p.bg);
                 self.detail_wheel(ui, response.hovered(), rect);
+                self.hover_on_canvas(ui, &view, rect);
                 self.wave_input(&response, &view);
                 self.paint_waveform(ui, rect, &view);
             });
@@ -654,7 +738,7 @@ impl Prototype {
             if occurrence.start >= line.end {
                 break;
             }
-            for (start, stop, label) in self.occurrence_chords(index) {
+            for (chord_index, start, stop, label) in self.occurrence_chords(index) {
                 if stop <= line.start || start >= line.end {
                     continue;
                 }
@@ -673,6 +757,15 @@ impl Prototype {
                     );
                     painter.rect_filled(chip, CornerRadius::same(2), alpha(p.surface, 205));
                     painter.galley(chip.min + vec2(2.0, 1.0), galley, p.text);
+                    // The same chord in the panel lights this chip up, and the reverse.
+                    if self.hover == Some(Hover::Chord(occurrence.part, chord_index)) {
+                        painter.rect_stroke(
+                            chip.expand(1.0),
+                            CornerRadius::same(3),
+                            Stroke::new(1.0, p.text),
+                            StrokeKind::Inside,
+                        );
+                    }
                 }
             }
         }
@@ -728,7 +821,7 @@ impl Prototype {
         ui.add_space(2.0);
         match self.doc_view {
             DocView::Structure => self.structure_view(ui),
-            DocView::Markers => self.markers_view(ui),
+            DocView::Marks => self.marks_view(ui),
         }
     }
 
@@ -741,13 +834,13 @@ impl Prototype {
 
     /// The layers and their marks: one line per mark, its timecode and its label, with a switch
     /// per layer and a way to show one layer alone.
-    fn markers_view(&mut self, ui: &mut egui::Ui) {
+    fn marks_view(&mut self, ui: &mut egui::Ui) {
         let p = self.palette();
         let mut seek_to = None;
         let mut toggle_visible: Option<usize> = None;
         let mut toggle_solo: Option<usize> = None;
         egui::ScrollArea::vertical()
-            .id_salt("marker-lists")
+            .id_salt("mark-lists")
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 for (index, layer) in self.layers.iter().enumerate() {
@@ -783,10 +876,10 @@ impl Prototype {
                                 .color(p.text_dim),
                         );
                     });
+                    // A hidden list stays listed: greyed out and not clickable, so the panel
+                    // does not jump when a switch is flipped.
+                    let shown = self.layer_visible(index);
                     for (mark_index, mark) in layer.marks.iter().enumerate() {
-                        if !self.layer_visible(index) {
-                            break;
-                        }
                         let label = workspace::demo_mark_label(index, mark_index).unwrap_or("");
                         let text = egui::RichText::new(format!(
                             "{:>7}  {}",
@@ -794,13 +887,24 @@ impl Prototype {
                             label
                         ))
                         .size(10.0)
-                        .monospace()
-                        .color(p.text);
-                        if ui
-                            .add(egui::Button::new(text).small().fill(Color32::TRANSPARENT))
-                            .on_hover_text("Seek to this mark")
-                            .clicked()
-                        {
+                        .monospace();
+                        let response = ui.add_enabled(
+                            shown,
+                            egui::Button::new(text).small().fill(Color32::TRANSPARENT),
+                        );
+                        let response = response.on_hover_text("Seek to this mark");
+                        if response.hovered() {
+                            self.hover = Some(Hover::Mark(index, mark_index));
+                        }
+                        if self.hover == Some(Hover::Mark(index, mark_index)) {
+                            ui.painter().rect_stroke(
+                                response.rect.expand(1.0),
+                                CornerRadius::same(4),
+                                Stroke::new(1.0, p.text),
+                                StrokeKind::Inside,
+                            );
+                        }
+                        if response.clicked() {
                             seek_to = Some(*mark);
                         }
                     }
@@ -812,10 +916,8 @@ impl Prototype {
         if let Some(time) = seek_to {
             self.seek(time);
         }
-        if let Some(index) = toggle_visible {
-            if let Some(layer) = self.layers.get_mut(index) {
-                layer.visible = !layer.visible;
-            }
+        if let Some(layer) = toggle_visible.and_then(|index| self.layers.get_mut(index)) {
+            layer.visible = !layer.visible;
         }
         if let Some(index) = toggle_solo {
             self.solo_layer = if self.solo_layer == Some(index) {
@@ -844,25 +946,49 @@ impl Prototype {
             }
             // The part's header is a button: a square chip, its name, and a click that seeks to
             // the occurrence of that part nearest the playhead.
+            // The chip is inside the button, so the hover highlight wraps the colour with the
+            // name instead of leaving it out.
+            let mut job = egui::text::LayoutJob::default();
+            job.append(
+                "■  ",
+                0.0,
+                egui::TextFormat {
+                    font_id: FontId::proportional(9.5),
+                    color: part.color,
+                    valign: egui::Align::Center,
+                    ..Default::default()
+                },
+            );
+            job.append(
+                &part.name,
+                0.0,
+                egui::TextFormat {
+                    font_id: FontId::proportional(11.5),
+                    color: p.text,
+                    valign: egui::Align::Center,
+                    ..Default::default()
+                },
+            );
             let header = ui
                 .scope(|ui| {
-                    ui.spacing_mut().button_padding = vec2(6.0, 4.0);
-                    ui.horizontal(|ui| {
-                        ui.label(egui::RichText::new("■").size(9.0).color(part.color));
-                        ui.add(
-                            egui::Button::new(
-                                egui::RichText::new(&part.name)
-                                    .size(11.5)
-                                    .strong()
-                                    .color(p.text),
-                            )
-                            .small()
-                            .fill(Color32::TRANSPARENT),
-                        )
-                    })
-                    .inner
+                    ui.spacing_mut().button_padding = vec2(5.0, 4.0);
+                    ui.add(egui::Button::new(job).small().fill(Color32::TRANSPARENT))
                 })
                 .inner;
+            if header.hovered() {
+                self.hover = Some(Hover::Part(index));
+            }
+            let lit = self
+                .hover
+                .is_some_and(|hover| hover.part(&self.structure) == Some(index));
+            if lit {
+                ui.painter().rect_stroke(
+                    header.rect.expand(1.0),
+                    CornerRadius::same(4),
+                    Stroke::new(1.0, p.text),
+                    StrokeKind::Inside,
+                );
+            }
             if header
                 .on_hover_text("Seek to this part in the occurrence nearest the playhead")
                 .clicked()
@@ -1100,9 +1226,13 @@ mod tests {
         let first = app.occurrence_chords(passes[0]);
         let second = app.occurrence_chords(passes[1]);
         assert_eq!(first.len(), second.len());
+        let shift =
+            app.structure.occurrences[passes[1]].start - app.structure.occurrences[passes[0]].start;
         for (a, b) in first.iter().zip(&second) {
-            // Same offsets, same labels; the absolute times differ by the distance between passes.
-            assert_eq!(a.2, b.2);
+            // Same labels at the same offsets; the absolute times differ by the distance between
+            // the two occurrences.
+            assert_eq!(a.3, b.3);
+            assert!(((a.1 + shift) - b.1).abs() < 1e-9);
         }
         let length =
             |index: usize| app.structure.end_of(index) - app.structure.occurrences[index].start;
@@ -1116,7 +1246,7 @@ mod tests {
         assert!(chords.len() > 2);
         let on_grid = chords
             .iter()
-            .filter(|(start, _, _)| {
+            .filter(|(_, start, _, _)| {
                 let tenths = (start * 10.0).round();
                 (tenths / 10.0 - start).abs() < 1e-6 && ((tenths as i64) % 20 == 0)
             })

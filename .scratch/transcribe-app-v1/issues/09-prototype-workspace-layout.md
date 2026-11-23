@@ -58,10 +58,11 @@ Left for the author:
 
 - Does mono-line earn its keep? It only exists if v1 accepts a horizontal offset, and that also
   means a scrollbar or a follow rule for a long piece. Otherwise `Fit piece` is the only view.
-- Chords row above every line: accepted. Spectrum row: out of v1, and it costs 40% of a line.
-- Panel on the right at 380 px: does the document need more (a resizable split), and does the
-  order margin earn its 84 px?
+- Chords row above every line: accepted.
 - Is the document the place to enter notes, or only to read them? Nothing is editable in this pass.
+
+Settled since: the spectrum row (dropped), the order margin (dropped), the fixed panel width
+(it resizes), the panel as a mode (it is a split), the part counts in the header (dropped).
 
 Second round, after the author used it:
 
@@ -100,3 +101,15 @@ Third round, after a second session:
 
 What is *not* this ticket, and where it went: entering a mark's label or a tag is a mark editing
 gesture, recorded in ticket 16; tags themselves stay in the map's phrase-tag fog.
+
+Fourth round:
+
+- Resizing the panel or the window re-fits the piece: the canvas width changing now refits instead
+  of hiding a line's worth of music.
+- Hover is one state for the whole window: hovering a chord, a part or a mark lights it in the
+  panel *and* on the canvas. The chip of a part sits inside its button, so the highlight wraps the
+  colour with the name.
+- A hidden list of marks stays listed, greyed out and not clickable, so the panel does not jump
+  when a switch is flipped.
+- Wording follows the glossary: `mark`, never `marker`, in the interface and the code (`DocView`,
+  `marks_view`, the shot names).

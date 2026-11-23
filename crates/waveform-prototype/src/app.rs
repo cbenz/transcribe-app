@@ -17,7 +17,7 @@ use crate::peaks::Peaks;
 /// Ticket 09: the arrangement around the canvas. A child module, so it can reach the same
 /// private state the rest of the window touches.
 mod workspace;
-use workspace::{Canvas, DocPanel, DocView, NoteEntry, Tracks};
+use workspace::{Canvas, DocPanel, DocView, Hover, NoteEntry, Tracks};
 
 const GUTTER_WIDTH: f32 = 56.0;
 const DEFAULT_LINE_HEIGHT: f32 = 56.0;
@@ -396,9 +396,9 @@ pub struct Prototype {
     pub scroll_model: ScrollModel,
     /// Whether the two zoom factors move together.
     pub zoom_link: ZoomLink,
-    /// The playhead marker under test.
+    /// The playhead style under test.
     pub playhead_style: PlayheadStyle,
-    /// The mark marker under test.
+    /// The mark style under test.
     pub mark_style: MarkStyle,
     /// Whether selection and loop are one range or two.
     pub selection_model: SelectionModel,
@@ -470,6 +470,12 @@ pub struct Prototype {
     pub solo_layer: Option<usize>,
     /// Whether the parts keep their palette colours or fall back to one neutral tint.
     pub part_colours: bool,
+    /// What the pointer is on, shared by the panel and the canvas so a hover lights both.
+    pub hover: Option<Hover>,
+    /// Canvas width last frame, to re-fit when the panel or the window changes it.
+    last_canvas_width: f32,
+    /// A hover a screenshot wants to show; `None` in normal use.
+    forced_hover: Option<Hover>,
     /// Whether the command palette (or the minibuffer) owns the keyboard.
     pub palette_open: bool,
     pub palette_query: String,
@@ -560,6 +566,10 @@ struct Shot {
     chords: bool,
     part_colours: bool,
     detail_offset: f64,
+    /// A hover to force, so a screenshot can show the cross-highlight.
+    forced_hover: Option<Hover>,
+    /// A layer to hide, to show that a hidden list stays listed but disabled.
+    hide_layer: Option<usize>,
 }
 
 fn shots() -> Vec<Shot> {
@@ -585,6 +595,8 @@ fn shots() -> Vec<Shot> {
         chords: false,
         part_colours: true,
         detail_offset: 0.0,
+        forced_hover: None,
+        hide_layer: None,
     };
     let mut shots = Vec::new();
     let mut add = |name: &'static str, mutate: &dyn Fn(&mut Shot)| {
@@ -610,6 +622,8 @@ fn shots() -> Vec<Shot> {
             chords: plain.chords,
             part_colours: plain.part_colours,
             detail_offset: plain.detail_offset,
+            forced_hover: plain.forced_hover,
+            hide_layer: plain.hide_layer,
         };
         mutate(&mut shot);
         shots.push(shot);
@@ -808,19 +822,34 @@ fn shots() -> Vec<Shot> {
         shot.look = Look::Blocks;
         shot.canvas = Canvas::Fit;
         shot.panel = DocPanel::Right;
-        shot.doc_view = DocView::Markers;
+        shot.doc_view = DocView::Marks;
         shot.chords = false;
         shot.part_colours = false;
         shot.line_height = 64.0;
         shot.span = 0.0;
         shot.selection = None;
         shot.loop_secs = None;
+        // The second list is switched off: it stays listed, greyed out and not clickable.
+        shot.hide_layer = Some(1);
     });
-    add("31-layout-panel-markers", &|shot| {
+    add("33-hover-chord", &|shot| {
         shot.look = Look::Blocks;
         shot.canvas = Canvas::Fit;
         shot.panel = DocPanel::Right;
-        shot.doc_view = DocView::Markers;
+        shot.doc_view = DocView::Structure;
+        shot.chords = true;
+        shot.line_height = 72.0;
+        shot.span = 16.0;
+        shot.selection = None;
+        shot.loop_secs = None;
+        // The same chord, lit on the canvas and in the panel.
+        shot.forced_hover = Some(Hover::Chord(model::PART_A, 1));
+    });
+    add("31-layout-panel-marks", &|shot| {
+        shot.look = Look::Blocks;
+        shot.canvas = Canvas::Fit;
+        shot.panel = DocPanel::Right;
+        shot.doc_view = DocView::Marks;
         shot.chords = true;
         shot.line_height = 64.0;
         shot.span = 0.0;
@@ -908,6 +937,9 @@ impl Prototype {
             notes,
             solo_layer: None,
             part_colours: true,
+            hover: None,
+            last_canvas_width: 0.0,
+            forced_hover: None,
             palette_open: false,
             palette_query: String::new(),
             palette_cursor: 0,
@@ -997,6 +1029,10 @@ impl Prototype {
         self.doc_view = shot.doc_view;
         self.tracks.chords = shot.chords;
         self.part_colours = shot.part_colours;
+        self.forced_hover = shot.forced_hover;
+        for (index, layer) in self.layers.iter_mut().enumerate() {
+            layer.visible = Some(index) != shot.hide_layer;
+        }
         self.detail_offset = shot.detail_offset;
         self.playing = false;
         self.selected_mark = None;
@@ -1040,6 +1076,7 @@ impl Prototype {
         } else {
             egui::Theme::Light
         });
+        self.hover = self.forced_hover;
         self.animate_scroll(&ctx);
         self.advance_clock(&ctx);
         self.keyboard(&ctx);
@@ -2154,6 +2191,15 @@ impl Prototype {
         self.canvas_rect = rect;
         self.canvas_width = (rect.width() - self.gutter()).max(1.0);
         self.rendered_frames = self.rendered_frames.saturating_add(1);
+        // The panel or the window changing the width re-fits the piece: a narrower canvas that
+        // still showed the old span would hide a line's worth of music.
+        if self.opened
+            && self.last_canvas_width > 0.0
+            && (self.canvas_width - self.last_canvas_width).abs() > 1.0
+        {
+            self.fit_to_screen();
+        }
+        self.last_canvas_width = self.canvas_width;
         if !self.opened && self.rendered_frames >= 2 {
             self.opened = true;
             self.fit_to_screen();
@@ -2174,6 +2220,7 @@ impl Prototype {
             self.follow_in(&view, rect);
         }
         self.wheel_controls(ui, response.hovered(), rect);
+        self.hover_on_canvas(ui, &view, rect);
         self.wave_input(&response, &view);
         self.paint_waveform(ui, rect, &view);
     }
@@ -2780,6 +2827,27 @@ impl Prototype {
             );
         }
 
+        // 1b. A hovered part, from the canvas or from its header in the panel, is outlined.
+        let hovered = self.hover;
+        for &(occurrence_index, _, _) in &segments {
+            let lit = match hovered {
+                Some(Hover::Occurrence(index)) => index == occurrence_index,
+                Some(other) => {
+                    other.part(&self.structure)
+                        == Some(self.structure.occurrences[occurrence_index].part)
+                }
+                None => false,
+            };
+            if lit {
+                painter.rect_stroke(
+                    card.expand(-1.0),
+                    CornerRadius::same(2),
+                    Stroke::new(1.5, p.text),
+                    StrokeKind::Inside,
+                );
+            }
+        }
+
         // 2b. The chord labels, over the card the bands painted: they are the top of the part.
         if top_rows > 0.0 {
             let row = Rect::from_min_max(
@@ -2864,6 +2932,9 @@ impl Prototype {
                             painter.circle_stroke(dot, 3.5, Stroke::new(1.5, colour));
                         }
                     }
+                }
+                if self.hover == Some(Hover::Mark(layer_index, mark_index)) {
+                    painter.circle_stroke(pos2(x, wave.top() + 4.0), 6.0, Stroke::new(1.5, p.text));
                 }
                 // A mark can carry a label: it is drawn beside the bead, in a colour that reads
                 // on the block under it.

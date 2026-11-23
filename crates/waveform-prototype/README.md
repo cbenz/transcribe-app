@@ -121,6 +121,10 @@ it is drawn beside the bead, in a colour that reads on the part under it.
 **Part colours can be muted.** `part colours` in the workspace row paints every part with one
 discreet neutral, so the marks and their labels are what stands out. The minimap follows.
 
+**Hover is one state for the whole window.** What the pointer is on — a chord, a part, a mark —
+is drawn highlighted in the panel *and* on the canvas, wherever the pointer is. A part's chip sits
+inside its header button, so the highlight wraps the colour with the name.
+
 A fake spectrogram row sat below the waveform in the first build and was removed: it was not a
 spectrum but a piano-roll-shaped noise, and it earned nothing. Reading notes — on a segment, on a
 part, or from a mark, and whether a score can be read at all in a strip under the waveform or only
@@ -134,10 +138,14 @@ at its top left, and nothing above them:
   name, clicking seeks to that part's occurrence nearest the playhead), then its chords as
   buttons and its notes as lines. A chord carries no timecode in the panel — it is in the
   tooltip — so a block reads as a chord chart, not as a table.
-- **markers** — one block per layer, a **round** chip of its colour where the structure uses a
+- **marks** — one block per layer, a **round** chip of its colour where the structure uses a
   square one, then **one line per mark**: its timecode and its label, as a button that seeks. Per
   layer: `shown`/`hidden` (the same switch as the top bar) and `only`, which shows that layer
-  alone without touching the others' switches.
+  alone without touching the others' switches. A hidden list stays **listed**, greyed out and not
+  clickable, so the panel does not jump when a switch is flipped.
+
+Resizing the panel or the window **re-fits** the piece: the canvas width changing refits instead
+of hiding a line's worth of music. The wording follows `GLOSSARY.md`: `mark`, never `marker`.
 
 The panel is where a marks or structure editor goes next (ticket 16), and where the archived
 Transcrinote had its navigation panel; here the structure is the first view rather than a list.
@@ -158,8 +166,8 @@ by typing, with `↑↓` and `enter`, over the canvas. A minibuffer at the botto
 was built with the mode version and dropped with it: a permanent text field swallows the
 single-letter keys the canvas navigation wants.
 
-Screenshots 24 to 32 cover the two canvas views, the chord row, the panel on either side, both
-panel views, and the neutral part colours.
+Screenshots 24 to 33 cover the two canvas views, the chord row, the panel on either side, both
+panel views, the neutral part colours with a hidden list, and a chord hovered in both places.
 
 ## Prototype variables
 
@@ -296,6 +304,8 @@ The verdict belongs to the author and lives in the issue. What the prototype mak
 - **A divider between a chord row and the music cuts the two apart.** The chords belong to the
   card: the band colour has to run up behind them, and the label needs a chip of its own rather
   than a hairline under the row.
+- **A hover that only lights the thing under the pointer is half a feature.** Lit in both places,
+  a chord or a part becomes findable: the panel says what it is, the canvas says where.
 - **A mark's label pays for itself on the canvas** as soon as the part colours are muted: without
   it, ten beads per line are indistinguishable; with it, the canvas reads like annotated music.
 - **The chords read where the music is.** A chord row above each line moves with the music and
