@@ -21,7 +21,7 @@ explicit timecode, and spans may overlap.
 _Avoid_: range, region, segment
 
 **Part**:
-A named portion of the piece, "Intro", "A", "B", the vocabulary a chord chart uses. A part
+A named portion of the piece, "Intro", "A", "B", the vocabulary a chord grid uses. A part
 carries a colour, a type and tags; renaming it renames every occurrence at once.
 _Avoid_: section, structure, block
 
@@ -30,19 +30,28 @@ A part that departs from another one while sharing most of it, written `A'`. It 
 to the part it varies.
 _Avoid_: variant, version, copy
 
-**Occurrence**:
-One actual pass of a part on the recording, anchored at a timecode. It ends where the next
+**Group**:
+A reusable sequence of parts: the pattern a group occurrence replays. It carries no timecode.
+_Avoid_: section, block, motif, theme
+
+**Group occurrence**:
+One pass of the recording, anchored at a timecode: a group's parts in order, or, when it stands
+alone, parts of its own. It is what bears a name.
+_Avoid_: group instance, occurrence, ghost copy, section
+
+**Part occurrence**:
+One pass of a part on the recording, anchored at a timecode. It ends where the next part
 occurrence begins.
-_Avoid_: instance, copy, ghost copy
+_Avoid_: occurrence, instance, copy
 
 **Structure**:
-The complete tiling of the recording by occurrences, from the start to the end of the file.
-It is a business object in its own right, not a layer of marks.
-_Avoid_: form, arrangement, segmentation
+The complete tiling of the recording by group occurrences, from the start to the end of the
+file. It is a business object in its own right, not a layer of marks, and it has no name.
+_Avoid_: form, arrangement, segmentation, file structure
 
 **Form**:
-The summary of the structure as a sequence of part names, derived for display and never
-stored.
+The sequence of part names a passage reads as — A A B A, A A B, a twelve-bar — derived for
+display and for export, never stored.
 _Avoid_: structure, chart
 
 **Ignored**:
@@ -69,6 +78,10 @@ _Avoid_: project, model, state
 **Session**:
 Where the user is in the document and in playback — playhead, playback rate, transposition, loop, selection, zoom, layer visibility. Saved with the project, never undone.
 _Avoid_: state, view
+
+**Project file**:
+The saved artefact: the document, the session and a reference to the audio, written to disk.
+_Avoid_: project, work file, save file
 
 **Command**:
 A named action the user triggers from a key, a button or the palette. It has an identity, a label, its shortcuts and its availability, and holds no state.
