@@ -1,13 +1,8 @@
 //! Ticket 09 — how the workspace is arranged.
 //!
-//! The canvas is one surface with two views:
-//!
-//! - `Fit` — the whole piece as stacked lines at one global time scale (ticket 08). This is the
-//!   default and the only view that shows the piece whole.
-//! - `Detail` — one line with a free horizontal window: the wheel pans, `ctrl+wheel` zooms. It
-//!   is what "mono-line" means here, and the only thing it adds over `Fit` at a large line
-//!   height is that the window can be narrower than the piece. Without a horizontal offset the
-//!   two views would be the same canvas at different zoom.
+//! The canvas is the ticket 08 stack, and the mono-line view that stood beside it is gone: it
+//! added nothing but a horizontal offset the model does not have, and the author was never
+//! convinced by it. Everything the workspace adds sits around or inside that one canvas.
 //!
 //! Around the canvas: the tracks. There is no separate track area. In both views the extra
 //! tracks are rows **inside each line** — a chord row above the waveform, a spectrum row below
@@ -25,38 +20,6 @@
 use super::*;
 
 // ------------------------------------------------------------------ arrangement
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Canvas {
-    Fit,
-    Detail,
-}
-
-impl Canvas {
-    pub fn all() -> [Canvas; 2] {
-        [Canvas::Fit, Canvas::Detail]
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Canvas::Fit => "Fit piece",
-            Canvas::Detail => "Mono-line",
-        }
-    }
-
-    pub fn hint(self) -> &'static str {
-        match self {
-            Canvas::Fit => {
-                "The whole piece as stacked lines at one time scale, the ticket 08 view. \n\
-                 Use it for the overview and for any work that keeps the piece in sight."
-            }
-            Canvas::Detail => {
-                "One line with a free window: the wheel pans horizontally, ctrl+wheel zooms. \n\
-                 The window follows the playhead; nothing wraps, so a long piece is a window."
-            }
-        }
-    }
-}
 
 /// Where the written form lives. `Off` is there to measure what the panel costs.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -286,8 +249,6 @@ pub fn demo_notes(structure: &Structure) -> Vec<NoteEntry> {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Command {
-    Fit,
-    Detail,
     ZoomSelection,
     LoopSelection,
     Isolate,
@@ -302,9 +263,7 @@ pub enum Command {
 }
 
 impl Command {
-    pub const ALL: [Command; 13] = [
-        Command::Fit,
-        Command::Detail,
+    pub const ALL: [Command; 11] = [
         Command::ZoomSelection,
         Command::LoopSelection,
         Command::Isolate,
@@ -320,8 +279,6 @@ impl Command {
 
     pub fn label(self) -> &'static str {
         match self {
-            Command::Fit => "Canvas: fit the piece",
-            Command::Detail => "Canvas: mono-line window",
             Command::ZoomSelection => "Zoom the selection to one line",
             Command::LoopSelection => "Loop the selection",
             Command::Isolate => "Isolate the selection",
@@ -338,8 +295,6 @@ impl Command {
 
     pub fn shortcut(self) -> &'static str {
         match self {
-            Command::Fit => "tab",
-            Command::Detail => "tab",
             Command::ZoomSelection => "z",
             Command::LoopSelection => "l",
             Command::Isolate => "i",
@@ -373,8 +328,6 @@ impl Prototype {
 
     pub fn run_command(&mut self, command: Command, ctx: &egui::Context) {
         match command {
-            Command::Fit => self.set_canvas(Canvas::Fit),
-            Command::Detail => self.set_canvas(Canvas::Detail),
             Command::ZoomSelection => self.zoom_to_range(),
             Command::LoopSelection => self.loop_from_selection(),
             Command::Isolate => self.toggle_isolate(),
@@ -386,19 +339,6 @@ impl Prototype {
             Command::ScreenWide => apply_screen(ctx, Screen::Wide),
             Command::ScreenLaptop13 => apply_screen(ctx, Screen::Laptop13),
             Command::ScreenDense => apply_screen(ctx, Screen::Dense),
-        }
-    }
-
-    pub fn set_canvas(&mut self, canvas: Canvas) {
-        if self.canvas == canvas {
-            return;
-        }
-        self.canvas = canvas;
-        self.scroll = 0.0;
-        self.scroll_shown = 0.0;
-        self.scroll_velocity = 0.0;
-        if canvas == Canvas::Fit {
-            self.opened = false;
         }
     }
 
@@ -517,17 +457,6 @@ impl Prototype {
         ui.horizontal(|ui| {
             ui.label(egui::RichText::new("WORKSPACE").size(9.0).color(p.text_dim));
             ui.separator();
-            ui.label(egui::RichText::new("canvas").size(10.0).color(p.text_dim));
-            for canvas in Canvas::all() {
-                if ui
-                    .selectable_label(self.canvas == canvas, canvas.label())
-                    .on_hover_text(canvas.hint())
-                    .clicked()
-                {
-                    self.set_canvas(canvas);
-                }
-            }
-            ui.separator();
             ui.checkbox(&mut self.tracks.chords, "chords")
                 .on_hover_text("A chord row above every line, at the timecodes the chords have");
             ui.checkbox(&mut self.part_colours, "part colours")
@@ -571,137 +500,6 @@ impl Prototype {
         self.palette_open = true;
         self.palette_query.clear();
         self.palette_cursor = 0;
-    }
-}
-
-// ------------------------------------------------------------------ mono-line canvas
-
-impl Prototype {
-    /// One line, one window. The wheel pans the window horizontally — the horizontal offset the
-    /// stacked model does not have — and `ctrl+wheel` zooms it around the pointer.
-    pub fn detail_canvas(&mut self, ui: &mut egui::Ui) {
-        let p = self.palette();
-        egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(p.bg))
-            .show(ui, |ui| {
-                let available = ui.available_rect_before_wrap();
-                // Leave the hint bar its strip: the canvas must not run under it.
-                let rect = Rect::from_min_max(
-                    available.min,
-                    pos2(
-                        available.right(),
-                        (available.bottom() - 34.0).max(available.top() + 80.0),
-                    ),
-                );
-                let (region_start, region_end) = self.region();
-                let region_span = (region_end - region_start).max(1e-3);
-                self.clamp_zoom();
-                let wave_left = rect.left() + self.gutter();
-                let usable = (rect.right() - wave_left).max(1.0);
-                // A screenshot uses the canvas size of the frame it captures.
-                if let Some(span) = self.capture_span.filter(|span| *span > 0.0) {
-                    self.zoom = usable / span as f32;
-                }
-                let window = ((usable / self.zoom.max(1e-3)) as f64).min(region_span);
-                let max_offset = (region_span - window).max(0.0);
-                self.detail_offset = self.detail_offset.clamp(0.0, max_offset);
-                let start = region_start + self.detail_offset;
-                let line = layout::Line {
-                    start,
-                    end: start + window,
-                    occurrence: self.structure.occurrence_at(start),
-                };
-                self.line_height = rect.height();
-                let view = View {
-                    wave: Rect::from_min_max(pos2(wave_left, rect.top()), rect.max),
-                    lines: vec![line],
-                    line_height: self.line_height,
-                    scroll: 0.0,
-                    zoom: self.zoom,
-                };
-                let response = ui.interact(
-                    rect,
-                    ui.scope_id().with("detail-canvas"),
-                    Sense::click_and_drag(),
-                );
-                self.canvas_rect = rect;
-                self.canvas_width = usable;
-                self.canvas_height = rect.height();
-                ui.painter().rect_filled(rect, 0.0, p.bg);
-                self.detail_wheel(ui, response.hovered(), rect);
-                self.hover_on_canvas(ui, &view, rect);
-                self.wave_input(&response, &view);
-                self.paint_waveform(ui, rect, &view);
-            });
-    }
-
-    fn detail_wheel(&mut self, ui: &egui::Ui, hovered: bool, rect: Rect) {
-        if !hovered {
-            return;
-        }
-        let (scroll, ctrl_scroll, ctrl) = ui.input(|i| {
-            let mut scroll = 0.0;
-            let mut ctrl_scroll = 0.0;
-            for event in &i.events {
-                if let egui::Event::MouseWheel {
-                    unit,
-                    delta,
-                    modifiers,
-                    ..
-                } = event
-                {
-                    let scale = match unit {
-                        egui::MouseWheelUnit::Point => 1.0,
-                        egui::MouseWheelUnit::Line => 24.0,
-                        egui::MouseWheelUnit::Page => 200.0,
-                    };
-                    if modifiers.ctrl || modifiers.command {
-                        ctrl_scroll += delta.y * scale;
-                    } else {
-                        // A mouse wheel gives y, a touchpad gives a two-finger pan as x and y.
-                        // One line has a single axis, so both pan the window.
-                        scroll += (delta.y + delta.x) * scale;
-                    }
-                }
-            }
-            (scroll, ctrl_scroll, i.modifiers.ctrl || i.modifiers.command)
-        });
-        let (region_start, region_end) = self.region();
-        let region_span = (region_end - region_start).max(1e-3);
-        let usable = (rect.width() - self.gutter()).max(1.0);
-        let pointer = ui.input(|i| i.pointer.hover_pos());
-        if ctrl || ctrl_scroll != 0.0 {
-            let anchor = pointer.map(|pos| {
-                (
-                    pos.x,
-                    self.detail_offset
-                        + f64::from((pos.x - rect.left() - self.gutter()).max(0.0))
-                            / f64::from(self.zoom.max(1e-3)),
-                )
-            });
-            let factor = if ctrl_scroll != 0.0 {
-                (ctrl_scroll * 0.002).exp()
-            } else {
-                1.0
-            };
-            self.zoom = (self.zoom * factor).clamp(1e-3, 1.0e6);
-            self.clamp_zoom();
-            if let Some((x, time)) = anchor {
-                let window = ((usable / self.zoom.max(1e-3)) as f64).min(region_span);
-                self.detail_offset = (time
-                    - f64::from((x - rect.left() - self.gutter()).max(0.0))
-                        / f64::from(self.zoom.max(1e-3)))
-                .clamp(0.0, (region_span - window).max(0.0));
-            }
-            ui.ctx().request_repaint();
-        } else if scroll != 0.0 {
-            let window = ((usable / self.zoom.max(1e-3)) as f64).min(region_span);
-            let step = f64::from(scroll) / f64::from(self.zoom.max(1e-3)) * 0.5;
-            self.detail_offset =
-                (self.detail_offset - step).clamp(0.0, (region_span - window).max(0.0));
-            self.follow_playhead = false;
-            ui.ctx().request_repaint();
-        }
     }
 }
 

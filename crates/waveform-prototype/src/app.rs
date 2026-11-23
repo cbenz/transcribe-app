@@ -17,7 +17,7 @@ use crate::peaks::Peaks;
 /// Ticket 09: the arrangement around the canvas. A child module, so it can reach the same
 /// private state the rest of the window touches.
 mod workspace;
-use workspace::{Canvas, DocPanel, DocView, Hover, NoteEntry, Tracks};
+use workspace::{DocPanel, DocView, Hover, NoteEntry, Tracks};
 
 const GUTTER_WIDTH: f32 = 56.0;
 const DEFAULT_LINE_HEIGHT: f32 = 56.0;
@@ -453,17 +453,13 @@ pub struct Prototype {
     capture_span: Option<f64>,
     pub capture: Option<Capture>,
 
-    // ---- ticket 09: the canvas, its rows, and the document panel
-    /// Which view of the canvas is shown.
-    pub canvas: Canvas,
+    // ---- ticket 09: the rows inside a line and the document panel
     /// Where the written form lives.
     pub panel: DocPanel,
     /// Which view the document panel shows.
     pub doc_view: DocView,
     /// Which rows live inside each line, and how tall they are.
     pub tracks: Tracks,
-    /// Horizontal offset of the mono-line window, in seconds.
-    pub detail_offset: f64,
     /// Generated notes of the written form, one block per part.
     pub notes: Vec<NoteEntry>,
     /// One layer shown alone, the others hidden without touching their own switch.
@@ -559,13 +555,11 @@ struct Shot {
     /// The range drawing under test.
     selection_style: SelectionStyle,
     help: bool,
-    /// Ticket 09: the canvas view and the document panel.
-    canvas: Canvas,
+    /// Ticket 09: the rows inside a line and the document panel.
     panel: DocPanel,
     doc_view: DocView,
     chords: bool,
     part_colours: bool,
-    detail_offset: f64,
     /// A hover to force, so a screenshot can show the cross-highlight.
     forced_hover: Option<Hover>,
     /// A layer to hide, to show that a hidden list stays listed but disabled.
@@ -589,12 +583,10 @@ fn shots() -> Vec<Shot> {
         select_mark: false,
         selection_style: SelectionStyle::Brackets,
         help: false,
-        canvas: Canvas::Fit,
         panel: DocPanel::Off,
         doc_view: DocView::Structure,
         chords: false,
         part_colours: true,
-        detail_offset: 0.0,
         forced_hover: None,
         hide_layer: None,
     };
@@ -616,12 +608,10 @@ fn shots() -> Vec<Shot> {
             select_mark: plain.select_mark,
             selection_style: plain.selection_style,
             help: plain.help,
-            canvas: plain.canvas,
             panel: plain.panel,
             doc_view: plain.doc_view,
             chords: plain.chords,
             part_colours: plain.part_colours,
-            detail_offset: plain.detail_offset,
             forced_hover: plain.forced_hover,
             hide_layer: plain.hide_layer,
         };
@@ -764,7 +754,6 @@ fn shots() -> Vec<Shot> {
     // Ticket 09: the canvas views, the rows inside a line, and the document panel.
     add("24-layout-fit-chords", &|shot| {
         shot.look = Look::Blocks;
-        shot.canvas = Canvas::Fit;
         shot.chords = true;
         shot.line_height = 64.0;
         shot.span = 0.0;
@@ -773,34 +762,14 @@ fn shots() -> Vec<Shot> {
     });
     add("25-layout-fit-chords-high", &|shot| {
         shot.look = Look::Blocks;
-        shot.canvas = Canvas::Fit;
         shot.chords = true;
         shot.line_height = 140.0;
         shot.span = 20.0;
         shot.selection = None;
         shot.loop_secs = None;
     });
-    add("26-layout-mono-line", &|shot| {
+    add("26-layout-panel-right", &|shot| {
         shot.look = Look::Blocks;
-        shot.canvas = Canvas::Detail;
-        shot.chords = true;
-        shot.span = 24.0;
-        shot.detail_offset = 56.0;
-        shot.selection = None;
-        shot.loop_secs = Some(18.0);
-    });
-    add("27-layout-mono-line-zoom", &|shot| {
-        shot.look = Look::Blocks;
-        shot.canvas = Canvas::Detail;
-        shot.chords = true;
-        shot.span = 8.0;
-        shot.detail_offset = 60.0;
-        shot.selection = None;
-        shot.loop_secs = None;
-    });
-    add("28-layout-panel-right", &|shot| {
-        shot.look = Look::Blocks;
-        shot.canvas = Canvas::Fit;
         shot.panel = DocPanel::Right;
         shot.chords = true;
         shot.line_height = 56.0;
@@ -808,9 +777,8 @@ fn shots() -> Vec<Shot> {
         shot.selection = None;
         shot.loop_secs = None;
     });
-    add("29-layout-panel-bottom", &|shot| {
+    add("27-layout-panel-bottom", &|shot| {
         shot.look = Look::Blocks;
-        shot.canvas = Canvas::Fit;
         shot.panel = DocPanel::Bottom;
         shot.chords = true;
         shot.line_height = 64.0;
@@ -818,9 +786,8 @@ fn shots() -> Vec<Shot> {
         shot.selection = None;
         shot.loop_secs = None;
     });
-    add("32-layout-neutral-parts", &|shot| {
+    add("29-layout-neutral-parts", &|shot| {
         shot.look = Look::Blocks;
-        shot.canvas = Canvas::Fit;
         shot.panel = DocPanel::Right;
         shot.doc_view = DocView::Marks;
         shot.chords = false;
@@ -832,9 +799,8 @@ fn shots() -> Vec<Shot> {
         // The second list is switched off: it stays listed, greyed out and not clickable.
         shot.hide_layer = Some(1);
     });
-    add("33-hover-chord", &|shot| {
+    add("30-hover-chord", &|shot| {
         shot.look = Look::Blocks;
-        shot.canvas = Canvas::Fit;
         shot.panel = DocPanel::Right;
         shot.doc_view = DocView::Structure;
         shot.chords = true;
@@ -845,9 +811,8 @@ fn shots() -> Vec<Shot> {
         // The same chord, lit on the canvas and in the panel.
         shot.forced_hover = Some(Hover::Chord(model::PART_A, 1));
     });
-    add("31-layout-panel-marks", &|shot| {
+    add("28-layout-panel-marks", &|shot| {
         shot.look = Look::Blocks;
-        shot.canvas = Canvas::Fit;
         shot.panel = DocPanel::Right;
         shot.doc_view = DocView::Marks;
         shot.chords = true;
@@ -855,16 +820,6 @@ fn shots() -> Vec<Shot> {
         shot.span = 0.0;
         shot.selection = None;
         shot.loop_secs = None;
-    });
-    add("30-layout-panel-right-mono-line", &|shot| {
-        shot.look = Look::Blocks;
-        shot.canvas = Canvas::Detail;
-        shot.panel = DocPanel::Right;
-        shot.chords = true;
-        shot.span = 14.0;
-        shot.detail_offset = 58.0;
-        shot.selection = None;
-        shot.loop_secs = Some(10.0);
     });
     shots
 }
@@ -929,11 +884,9 @@ impl Prototype {
             rendered_frames: 0,
             capture_span: None,
             capture: None,
-            canvas: Canvas::Fit,
             panel: DocPanel::Right,
             doc_view: DocView::Structure,
             tracks: Tracks::default(),
-            detail_offset: 0.0,
             notes,
             solo_layer: None,
             part_colours: true,
@@ -974,7 +927,6 @@ impl Prototype {
                 self.apply_part_palette();
                 self.layers = model::demo_layers(&self.structure, duration, 7);
                 self.notes = workspace::demo_notes(&self.structure);
-                self.detail_offset = 0.0;
                 self.session = Session {
                     playhead: 0.0,
                     ..Session::default()
@@ -1024,7 +976,6 @@ impl Prototype {
         };
         self.selection_style = shot.selection_style;
         self.show_help = shot.help;
-        self.canvas = shot.canvas;
         self.panel = shot.panel;
         self.doc_view = shot.doc_view;
         self.tracks.chords = shot.chords;
@@ -1033,7 +984,6 @@ impl Prototype {
         for (index, layer) in self.layers.iter_mut().enumerate() {
             layer.visible = Some(index) != shot.hide_layer;
         }
-        self.detail_offset = shot.detail_offset;
         self.playing = false;
         self.selected_mark = None;
         self.dragging_mark = None;
@@ -1083,14 +1033,9 @@ impl Prototype {
         self.top_bar(ui);
         self.rail(ui);
         self.document_panel(ui);
-        match self.canvas {
-            Canvas::Fit => {
-                egui::CentralPanel::default()
-                    .frame(egui::Frame::new().fill(p.bg))
-                    .show(ui, |ui| self.waveform(ui));
-            }
-            Canvas::Detail => self.detail_canvas(ui),
-        }
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new().fill(p.bg))
+            .show(ui, |ui| self.waveform(ui));
         self.hint_bar(&ctx);
         self.command_palette(&ctx);
         self.help_window(&ctx);
@@ -1231,14 +1176,6 @@ impl Prototype {
         let command = modifiers.ctrl || modifiers.command;
         if pressed(egui::Key::Colon) || (command && pressed(egui::Key::K)) {
             self.open_palette();
-        }
-        if pressed(egui::Key::Tab) {
-            let next = if self.canvas == Canvas::Fit {
-                Canvas::Detail
-            } else {
-                Canvas::Fit
-            };
-            self.set_canvas(next);
         }
         // The panel is a layout choice, so it sits on the modifiers rather than the letters the
         // canvas uses for navigation.

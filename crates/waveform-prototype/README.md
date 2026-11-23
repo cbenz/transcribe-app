@@ -93,16 +93,10 @@ a veil of the surface colour, because a part that does not count should not comp
 Issue 09 asks what the canvas shares the window with, and where the document lives. The `WORKSPACE`
 row of the top bar holds the switches; `tab` swaps the two canvas views.
 
-**Two views of one canvas, not two arrangements.**
-
-| View | What it does |
-|---|---|
-| Fit piece | The ticket 08 view: the whole piece as stacked lines at one global time scale. |
-| Mono-line | One line with a free horizontal window: the wheel pans it (a mouse's vertical notch and a touchpad's two-finger pan both move the one axis), `ctrl+wheel` zooms around the pointer, the window follows the playhead when it leaves. |
-
-Mono-line is not a second app: it is the same canvas with one line. The only thing it adds over
-`Fit piece` at a large line height is the **horizontal offset** — the stacked model has none. If
-v1 never pans horizontally, mono-line is a degenerate fit and does not need to exist.
+**One canvas.** The ticket 08 stack is the only view, and the prototype now says so: a
+mono-line view was built, then dropped — it added nothing but a horizontal offset the stacked
+model does not have, and the author was never convinced it earned its keep. So the piece always
+wraps into lines, the zoom is the only way to see detail, and `tab` is free again.
 
 **Tracks are rows inside each line.** There is no separate track area and no header column: a
 strip above a stacked canvas cannot stay aligned with it, so the extra tracks live in the line
@@ -166,8 +160,8 @@ by typing, with `↑↓` and `enter`, over the canvas. A minibuffer at the botto
 was built with the mode version and dropped with it: a permanent text field swallows the
 single-letter keys the canvas navigation wants.
 
-Screenshots 24 to 33 cover the two canvas views, the chord row, the panel on either side, both
-panel views, the neutral part colours with a hidden list, and a chord hovered in both places.
+Screenshots 24 to 30 cover the chord row, the panel on either side, both panel views, the
+neutral part colours with a hidden list, and a chord hovered in both places.
 
 ## Prototype variables
 
@@ -252,7 +246,7 @@ switch. New marks land there.
 
 ## Keys
 
-`tab` fit / mono-line, `alt`+`1` `2` `3` the document panel, `:` or `ctrl+cmd+k` the palette,
+`alt`+`1` `2` `3` the document panel, `:` or `ctrl+cmd+k` the palette,
 `space` play/pause (fake clock), `s` stop, `←/→` seek 1 s (shift: 5 s), `↑/↓` same column on the
 previous/next line, `home/end` start/end of the line (ctrl: of the piece), `n/p` next/previous
 part change, `drag` select (left button only), `double click` select the part under the pointer,
@@ -290,9 +284,9 @@ The verdict belongs to the author and lives in the issue. What the prototype mak
 
 - **A strip and a stacked line disagree about what a row is.** The strip above the canvas is one
   row for the window; a line is one row per line. Keeping the strips aligned meant giving up the
-  multi-line fit and inventing a horizontal offset — so the strips arrangement became the
-  mono-line *view*, and the tracks became rows inside the line. That is the correction the author
-  asked for, and it is what the map's open horizontal-pan question is about.
+  multi-line fit and inventing a horizontal offset — so the tracks became rows inside the line.
+  The mono-line view that survived that correction went too: without a decided horizontal offset
+  it is the same canvas at another zoom, and it never justified itself in use.
 - **Marks lanes were redundant.** A mark is already a bead on the waveform at its timecode; a lane
   per layer drew it twice and cost a row per layer. Dropped. Layer visibility is enough.
 - **Inside a line, a track costs height on every line at once.** The chord row at 16 px turns a

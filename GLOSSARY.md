@@ -69,6 +69,12 @@ _Avoid_: track area, editor, timeline
 A key-value annotation attached to a part or a mark.
 _Avoid_: label, metadata
 
+**Panel**:
+The dock beside the waveform canvas that shows one view of the work at a time — the written form
+of the parts, or the lists of marks. It can be shown on the right, at the bottom, or hidden, and
+it is where those views are edited. It is not a mode: the canvas stays in sight.
+_Avoid_: atelier, sidebar, pane, drawer
+
 ### Editing and history
 
 **Document**:

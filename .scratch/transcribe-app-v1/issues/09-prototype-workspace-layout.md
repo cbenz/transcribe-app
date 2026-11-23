@@ -1,7 +1,7 @@
 # Workspace layout
 
 Type: prototype
-Status: claimed
+Status: resolved
 Blocked by: —
 
 ## Question
@@ -113,3 +113,58 @@ Fourth round:
   when a switch is flipped.
 - Wording follows the glossary: `mark`, never `marker`, in the interface and the code (`DocView`,
   `marks_view`, the shot names).
+
+## Answer
+
+2026-11-22 — the question is answered; `crates/waveform-prototype` is the primary source
+(thirty screenshots, `--shots`), and nothing is promoted: the answers are rewritten in
+`crates/app` when it exists.
+
+**One canvas, one view.** The piece is the stacked-line canvas of ticket 08, and that is the only
+view. A mono-line view with a free horizontal window was built, used, and dropped: without a
+horizontal offset the model does not have, it is the same canvas at another zoom, and the author
+was never convinced it earned its place. So v1 does not pan horizontally: time always wraps into
+lines, and the zoom is the way to see detail. That closes the map's horizontal-panning question.
+
+**Tracks are rows inside each line**, never a strip above the canvas: a strip cannot stay aligned
+with a stacked canvas, and every attempt to keep it aligned gave itself away as a second view of
+the same thing.
+
+- **Chords** are their own row at the top of each part's card, the band colour running up behind
+  them: a chord reads as belonging to the music under it. The row costs about 15% of the line.
+- **Marks** stay on the waveform as beads, with their label drawn beside them. There is no lane
+  per layer: that was built and dropped as redundant.
+- **The structure** stays where ticket 08 put it, inside the block.
+- **The spectrum** row was built as a fake and dropped: it is not a spectrum, and reading notes is
+  another question (the map's spectrogram and note-entry fog).
+- **Part colours** can be muted to one neutral so the marks are what stands out.
+
+**The document is a resizable Panel, not a mode.** It shows one view at a time, chosen by two tabs
+at its top left: **structure** (one block per part, a header button with its colour chip and name,
+its chords as buttons at free timecodes, its notes) and **marks** (one block per layer, one line
+per mark with its timecode and its label, a `shown`/`hidden` switch and an `only` per layer; a
+hidden list stays listed, greyed out and not clickable). It is on the right by default, can be at
+the bottom or hidden, and it resizes — the canvas re-fits when its width changes. A part, a chord
+or a mark hovered in one place lights up in the other.
+
+**The chord grid belongs to the part.** `Part` carries its chords as an offset and a label, and a
+nominal length; two occurrences of A have the same chords and the same length, and the attacks are
+free because v1 has no tempo or bar to snap to.
+
+**The command surface is a palette** (`:`), over the canvas, filtered by typing. A minibuffer
+inside a panel was built and dropped: a permanent text field swallows the single-letter keys the
+canvas navigation needs.
+
+**What the panel is for** — entering, deleting, renaming and navigating marks, and the same for the
+structure (renaming a part from the panel, or from the canvas by right-click) — is the mark and
+structure editing prototype, [ticket 16](16-prototype-mark-editing.md), not this one.
+
+**Left elsewhere**: the panel's width belongs in the user settings file, with the shortcut
+overrides, not in the project's saved `Session`; the spec ticket records it. Reading notes, and
+whether a score can live under the waveform, stays in the map's fog.
+
+**What dies with the crate**: the whole arrangement layer — the switches, the hover state, the
+generated chords and notes, the screenshots. What is kept as decisions: one canvas and one view,
+tracks as rows inside the line, the chord row on the part's card, the marks' labels on the canvas,
+the neutral part colours, the document as a resizable Panel with two views, and the palette as the
+command surface.

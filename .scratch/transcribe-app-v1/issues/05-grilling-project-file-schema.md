@@ -177,3 +177,9 @@ and belongs with the release.
   cell to loop.
 - **Multi-line waveform (08)**: the peak bucket resolution that goes into the cache key.
 - **Spec (13)**: this schema is the one `docs/spec/v1.md` carries.
+
+Context from ticket 09, recorded when it was resolved: the width and the side (right, bottom,
+hidden) of the **Panel** belong in the user settings file with the key bindings, not in the
+project's saved `Session`, because they say how this reader likes their window rather than
+anything about the work. The session keeps what is about *where the user is in this piece*:
+playhead, rate, transposition, loop, selection, zoom, layer visibility.

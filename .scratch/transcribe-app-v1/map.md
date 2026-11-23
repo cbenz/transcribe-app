@@ -43,6 +43,8 @@ established by a desktop bench.
 - [Commands, shortcuts and undo/redo](issues/04-grilling-commands-shortcuts-undo.md): one command table dispatched by a single function, undo as document snapshots, and a hard line between the `Document` (the work, undoable) and the `Session` (playhead, rate, loop, selection, saved but never undone). Shortcuts live in a user settings file holding overrides only, remapped from the interface. Reasoning in ADR-0003. Internationalisation carved out to ticket 15.
 - [Project file schema](issues/05-grilling-project-file-schema.md): one pretty-printed JSON file, `<audio stem>.transcribe`, with three blocks — `document` (undoable), `session` (never undone), `media` (a relative path, an absolute path, a size and a BLAKE3 hash). The structure is stored factored: a `Group` carries the pattern's part slots with no timecode, a `Group occurrence` carries the times of one pass, and a pass that matches no pattern stands alone with `group: null` — so a group occurrence cannot contradict its group. Nothing derived is written: no repeat count, no `form`, no peaks (content-addressed cache in `$XDG_CACHE_HOME`), no `next_id` (recomputed as `max + 1`). Ids are `u64`, one namespace, never reused in a session. Pitch correction is stored in cents beside the session's transposition. Reasoning in ADR-0004, which amends 0001 and overrules the polarity research 12 recommended.
 
+- [Workspace layout](issues/09-prototype-workspace-layout.md): one canvas and one view (the ticket 08 stack; a mono-line view was built and dropped, so v1 never pans horizontally and time always wraps into lines); tracks are rows inside each line — chords at the top of the part's card, marks as labelled beads on the waveform, no lane per layer, no spectrum row, part colours mutable to one neutral; the document is a resizable **Panel**, never a mode, with two views (structure by part, lists of marks) and the palette as the command surface. Mark and structure editing in the panel is ticket 16. Vocabulary in `GLOSSARY.md` (`Panel`), primary source in `crates/waveform-prototype`.
+
 ## Not yet specified
 
 - Tempo inference and re-alignment, especially gradual tempo change: the mechanism is
@@ -53,7 +55,7 @@ established by a desktop bench.
   grid a unit better than seconds. The question is what the user must enter for that to be true
   (tempo, metre, a tempo map per part?) and what it changes in the project file and the session;
   it shares its fog with tempo inference above. Ticket 17 holds it, blocked by the file schema.
-- Chord grid editor, and how a grid attaches to a structure — with per-chorus exceptions.
+- Chord grid editor, and per-chorus exceptions: the grid itself now belongs to the part (ticket 09), so what is left is how it is edited, and how one occurrence departs from its part's grid.
 - Note entry: rhythm by clicking on the waveform or the spectrum then quantising; how the
   notes are represented (a small text language vs a UI widget); what the export gives up
   when the source is factored with repeats.
@@ -67,12 +69,7 @@ established by a desktop bench.
   prototype; it changes the session model and what "loop a cell" means.
 - Opus decoding: symphonia 0.6 has none, so `.opus` files cannot open. A decoder choice (or an
   ffmpeg sidecar) belongs to the spec.
-- Horizontal panning of the waveform canvas: the stacked-lines model has no horizontal offset, so
-  a zoom cannot be anchored horizontally under the pointer. Whether v1 ever pans horizontally, or
-  always wraps time into lines, is open.
 - Phrase tags (key-value) and the catalogue of phrases across pieces.
-- Multi-track presentation: which tracks exist, in which order, how they stack, and
-  whether the "ateliers" are separate modes.
 - A command inspector: a mode where clicking any control reveals the command behind it and
   offers to set its shortcut, replacing the copy-the-id-then-filter-in-settings detour. The
   `command_button` helper already records each command's rect, which is the prerequisite; the
