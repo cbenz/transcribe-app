@@ -16,8 +16,9 @@ Single-context layout: `GLOSSARY.md` plus `docs/adr/` at the repo root. See `doc
 
 ### Prototypes
 
-`crates/stretch-bench` and `crates/waveform-prototype` are throwaway: no code is promoted to
-`crates/`, and each crate's README is the source for what it shows and how to run it.
+`crates/stretch-bench`, `crates/waveform-prototype` and `crates/toolkit-spike-gpui` are throwaway:
+no code is promoted to `crates/`, and each crate's README is the source for what it shows and how
+to run it.
 
 `--shots` opens a real window. Run it under `Xvfb` with `WAYLAND_DISPLAY` unset, or the app takes
 the user's focus — winit prefers the session's Wayland over the `DISPLAY` you set. The command is

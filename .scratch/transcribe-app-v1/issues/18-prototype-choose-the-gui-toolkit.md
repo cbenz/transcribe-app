@@ -173,29 +173,60 @@ or its ecosystem ships it. Where the prototype answered, the egui cell cites wha
 
 | Component | egui | GPUI + gpui-kit |
 |---|---|---|
-| Waveform stack: line breaking, ragged rows, vertical scroll | custom (`app.rs`), scroll offset and the three inertia models hand-rolled over raw `MouseWheel` | ? |
-| Waveform silhouette | custom, `Mesh` two columns per pixel | ? |
-| Part blocks, bands, labels | custom, `Painter` + `Text` | ? |
-| Marks: beads, casing, labels | custom | ? |
-| Playhead, triangle, row highlight | custom | ? |
-| Unified range: segment-built outline, drag handles, priority over waveform | custom | ? |
-| Minimap (52 px, acts as a scrollbar) | custom | ? |
-| Hover shared between canvas and panel | custom (one state, two painters) | ? |
-| Top bar and the variables row | ootb containers + custom layout | ? |
-| Sliders (zoom, line height) | ootb, but restyled by hand for the light theme | ? |
-| Theme: System / GitHub / Catppuccin, per-theme palette | custom `Visuals` per theme | ? |
-| Command palette: filter, `↑↓`, `enter`, over the canvas | custom, ~150 lines in `workspace.rs` | ? |
-| Document panel: split, resize, two tabs | ootb `SidePanel`, tabs custom | ? |
-| Structure view: parts as buttons, chords, notes | custom composition of ootb buttons and labels | ? |
-| Marks list: layers, chips, `shown`/`only` | custom composition of ootb toggles | ? |
-| Mark label text input, IME | ootb `TextEdit` | ? |
-| File dialog | ootb `rfd` | ? |
-| Native menu bar | none — drawn menus or the palette | ? |
-| Shortcuts: one command table, overrides file, remap from the UI | custom table + custom settings file | ? |
-| Tooltips, first-run help overlay, status readout | ootb tooltip + custom overlay | ? |
-| Headless tests driving real input | `egui::Context::run_ui`, no dependency | ? |
-| Screenshots for the paint matrix | `--shots`, PPM, needs Xvfb | ? |
+| Waveform stack: line breaking, ragged rows, vertical scroll | custom (`app.rs`), scroll offset and the three inertia models hand-rolled over raw `MouseWheel` | custom (`spike.rs`), same models over `on_scroll`, lines rebuilt in `prepaint` because the canvas width is only known there |
+| Waveform silhouette | custom, `Mesh` two columns per pixel | custom, `paint_quad` per column; counts ~40k primitives per frame |
+| Part blocks, bands, labels | custom, `Painter` + `Text` | blocks custom (`paint_quad`); **labels are not a paint primitive**: `text_system().shape_line` + `TextRun` + `paint`, ~20 lines |
+| Marks: beads, casing, labels | custom | custom |
+| Playhead, triangle, row highlight | custom | custom; the triangle is a filled `Path`, which also proves strokes exist |
+| Unified range: segment-built outline, drag handles, priority over waveform | custom | custom; bracket posts as quads in the spike, no drag handles |
+| Minimap (52 px, acts as a scrollbar) | custom | custom; painted only, the thumb is a stroked `Path`, not draggable yet |
+| Hover shared between canvas and panel | custom (one state, two painters) | custom, not built in the spike |
+| Top bar and the variables row | ootb containers + custom layout | **ootb**: `gpui-kit` `Button`, `Switch`, `Slider`, ~40 lines of wiring |
+| Sliders (zoom, line height) | ootb, but restyled by hand for the light theme | **ootb**: `gpui-kit` `Slider`, themed, but its state is an `Entity<SliderState>` plus a stored `Subscription` |
+| Theme: System / GitHub / Catppuccin, per-theme palette | custom `Visuals` per theme | `gpui-kit` ships `Theme`/`ThemeColor`; the spike still carries a hand-rolled palette, so ootb is untested |
+| Command palette: filter, `↑↓`, `enter`, over the canvas | custom, ~150 lines in `workspace.rs` | candidate **ootb** `gpui-kit` `Command`, not wired |
+| Document panel: split, resize, two tabs | ootb `SidePanel`, tabs custom | candidate **ootb** `gpui-kit` `Dock` + tabs, not wired |
+| Structure view: parts as buttons, chords, notes | custom composition of ootb buttons and labels | custom over kit `Button` |
+| Marks list: layers, chips, `shown`/`only` | custom composition of ootb toggles | custom over kit `Switch` |
+| Mark label text input, IME | ootb `TextEdit` | **ootb** `gpui-kit` `TextInput`; IME unverified |
+| File dialog | ootb `rfd` | GPUI's `prompt_for_paths`; unverified |
+| Native menu bar | none — drawn menus or the palette | GPUI's own app menu plus the kit's menu components; unverified |
+| Shortcuts: one command table, overrides file, remap from the UI | custom table + custom settings file | GPUI `Action` + `Keymap` JSON is close to ticket 04; unverified |
+| Tooltips, first-run help overlay, status readout | ootb tooltip + custom overlay | kit tooltip + custom overlay; unverified |
+| Headless tests driving real input | `egui::Context::run_ui`, no dependency | `TestAppContext` / `VisualTestAppContext` exist; unverified |
+| Screenshots for the paint matrix | `--shots`, PPM, needs Xvfb | `HeadlessAppContext::capture_screenshot`; unverified |
 
 The GPUI column is a finding of the spike, not a plan. A cell that stays `custom` on both sides
 is a component the app owns either way; a cell that flips to `ootb` is what the switch would buy,
 and the count of those cells is what has to justify the pre-1.0 pin.
+
+Filled 2026-11-25 from `crates/toolkit-spike-gpui`: five shell components flip to `ootb` (top bar
+controls, sliders, palette, panel with tabs, text input) and one canvas component goes the other
+way — a part name on a band is `painter.text` in egui and twenty lines of text shaping in GPUI.
+The measurements behind the table are in
+[crates/toolkit-spike-gpui/REPORT.md](../../../crates/toolkit-spike-gpui/REPORT.md).
+
+## Progress
+
+2026-11-25 — the GPUI arm exists: `crates/toolkit-spike-gpui`, a throwaway crate that draws the
+ticket 08 stack in GPUI with `gpui-kit` and reports in `REPORT.md`. It covers the canvas and the
+wheel (Blocks, silhouette, marks, playhead, unified range, minimap, one global time scale, both
+line breaks, three wheel models, `ctrl+wheel` anchored on the row, `alt+wheel`), not the shell.
+`layout.rs` and `peaks.rs` are included from the prototype with `#[path]`; `model.rs` is a copy
+with one changed import because it names `egui::Color32`, and a test keeps the copy honest.
+
+What the comparison already shows: building the GPUI arm is not slower than the egui one (544
+crates, 13m25s cold release build against 213 crates and 17m11s); the scene is 0.6–1.4 ms of a
+16 ms frame at ~40k primitives; both idle at 0.0 % CPU in release; a debug GPUI window burns a
+core painting nothing. The sharpest cost found is text on a canvas — `painter.text` in egui
+against `shape_line` + `TextRun` + `paint` in GPUI — and the sharpest gain is the kit's shell
+components, five of which flip from `custom` to `ootb` in the inventory above.
+
+Still open before the verdict: frame time on a real GPU, IME, AccessKit on a hand-drawn stack, the
+panel and palette ported from `gpui-kit`, the headless-test and screenshot harnesses, and the
+same scene-build measurement on the egui side. The ticket stays claimed.
+
+## Comments
+
+2026-11-25 — the spike is committed on `cbenz/gui-toolkit-spike` under `crates/toolkit-spike-gpui`
+with `REPORT.md` next to the code. No verdict: the bar in the ticket is the author's to apply.
