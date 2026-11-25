@@ -13,7 +13,8 @@ established by a desktop bench.
 
 ## Notes
 
-- Target: desktop, Rust. Android later; the toolkit must not exclude it (GPUI does).
+- Target: desktop, Rust. Android is out of the toolkit question: if it ever matters, it gets a
+  native app. The toolkit must not be chosen for mobile.
 - Bench UI: `egui`/`eframe`. Repo is a cargo workspace: `crates/engine`,
   `crates/stretch-bench`, and `crates/app` later.
 - Fresh code. `~/Dev/perso/transcrinote` is archived read-only: mine its *ideas*
@@ -35,7 +36,7 @@ established by a desktop bench.
 ## Decisions so far
 
 - [Rust time-stretch engines survey](issues/01-research-rust-time-stretch-engines.md): Signalsmith Stretch (MIT) is the front runner, Rubber Band (GPL) second, Sonic is speech-only, Bungee's Rust binding is archived.
-- [Rust GUI toolkit survey](issues/02-research-rust-gui-toolkits.md): egui/eframe recommended and has an official Android target; GPUI has none; Slint is the fallback if egui's look becomes the problem.
+- [Rust GUI toolkit survey](issues/02-research-rust-gui-toolkits.md): egui/eframe recommended and has an official Android target; GPUI has none; Slint is the fallback if egui's look becomes the problem. **Reopened by ticket 18**: the Android ground is dropped, path stroke and gradients now exist in GPUI, the live GPUI line ships through `gpui-pre` snapshots, and `gpui-kit` covers the shell egui leaves to the app.
 - [Marker and structure model](issues/03-grilling-marker-and-structure-model.md): the mark is the truth and a span is an attribute of its opening mark; the structure is a business object of occurrences tiling the whole file, not a marker layer; repeats are not stored, `Form` is a derived display summary. Vocabulary in `GLOSSARY.md`, reasoning in ADR-0001 and ADR-0002.
 - [Semantic export formats and existing structure models](issues/12-research-semantic-formats-and-structure-models.md): MEI is the only format that keeps written form and execution order apart; MusicXML cannot even pair a forward repeat with its backward; Cubase's arranger chain is the closest existing model of a named, repeated structure.
 - [Objective metrics for slowdown quality](issues/11-research-objective-slowdown-metrics.md): no published scalar predicts perceived quality, so the bench reports a named vector — warble as periodic FM in cents, three transient ratios — and ranks nothing on kurtosis.
@@ -44,6 +45,7 @@ established by a desktop bench.
 - [Project file schema](issues/05-grilling-project-file-schema.md): one pretty-printed JSON file, `<audio stem>.transcribe`, with three blocks — `document` (undoable), `session` (never undone), `media` (a relative path, an absolute path, a size and a BLAKE3 hash). The structure is stored factored: a `Group` carries the pattern's part slots with no timecode, a `Group occurrence` carries the times of one pass, and a pass that matches no pattern stands alone with `group: null` — so a group occurrence cannot contradict its group. Nothing derived is written: no repeat count, no `form`, no peaks (content-addressed cache in `$XDG_CACHE_HOME`), no `next_id` (recomputed as `max + 1`). Ids are `u64`, one namespace, never reused in a session. Pitch correction is stored in cents beside the session's transposition. Reasoning in ADR-0004, which amends 0001 and overrules the polarity research 12 recommended.
 
 - [Workspace layout](issues/09-prototype-workspace-layout.md): one canvas and one view (the ticket 08 stack; a mono-line view was built and dropped, so v1 never pans horizontally and time always wraps into lines); tracks are rows inside each line — chords at the top of the part's card, marks as labelled beads on the waveform, no lane per layer, no spectrum row, part colours mutable to one neutral; the document is a resizable **Panel**, never a mode, with two views (structure by part, lists of marks) and the palette as the command surface. Mark and structure editing in the panel is ticket 16. Vocabulary in `GLOSSARY.md` (`Panel`), primary source in `crates/waveform-prototype`.
+- [Toolkit choice by prototype](issues/18-prototype-choose-the-gui-toolkit.md): open. egui/eframe decides again unless `crates/toolkit-spike-gpui` shows the same screen in no more rounds, written with GPUI's own idioms rather than transliterated, a frame time the author can feel, an idle window that costs nothing, and that GPUI's native menu and Action/keymap plus `gpui-kit`'s Dock, Command palette and DataTable pay for the pre-1.0 pin. BUI considered and closed (no accessibility, IME on Windows only, Blender-only look, GPL-3.0). The deliverable includes a component inventory — every component of the app, `custom` or `ootb` on each toolkit. Verdict to become ADR-0005; ticket 02 gets amended with a pointer, not rewritten.
 
 ## Not yet specified
 
