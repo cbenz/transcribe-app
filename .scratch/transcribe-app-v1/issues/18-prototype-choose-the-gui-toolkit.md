@@ -230,3 +230,13 @@ same scene-build measurement on the egui side. The ticket stays claimed.
 
 2026-11-25 — the spike is committed on `cbenz/gui-toolkit-spike` under `crates/toolkit-spike-gpui`
 with `REPORT.md` next to the code. No verdict: the bar in the ticket is the author's to apply.
+
+2026-11-25 — the author looked at the first build and it was not good enough to judge: it drew the
+synthetic signal instead of the piece, used the `Muted` palette instead of the ticket 08 `Sorbet`,
+painted its chrome with a hand-rolled palette instead of `gpui-kit`'s theme, and drew one quad per
+waveform column — 36,000 primitives a frame, which is why scrolling crawled. All four fixed: the
+default recording is the prototype's own, the palette cycles with `p`, the chrome reads
+`cx.theme()`, and the waveform is one filled `Path` for the whole stack (30–83 primitives,
+1.3–3.4 ms of build), with `Peaks::range` per column instead of an aliasing point sample. The
+measurement table in `REPORT.md` is updated; the finding stands that the per-frame rebuild, not
+the toolkit, is what a real app has to cache.

@@ -50,22 +50,46 @@ thread, and an empty view in the same binary costs 0 %. Under a debug profile th
 burns a core while painting nothing; the release build does not. Anyone iterating on an audio app
 would notice. It is not a GPU measure and I would not generalise it beyond this stack.
 
-Scene build, GPUI only, 1,388 × 860, 360 s of synthetic audio, mean over 200 iterations
+Scene build, GPUI only, 1,388 × 860, the real piece, mean over 200 iterations
 (`cargo run --release -p toolkit-spike-gpui -- --scene-bench`):
 
 | px/s | line height | lines | primitives | scene build |
 |---|---|---|---|---|
-| 240 | 64 | 62 | 39,565 | 0.75 ms |
-| 900 | 64 | 227 | 39,155 | 0.59 ms |
-| 900 | 28 | 227 | 87,481 | 1.42 ms |
-| 4,000 | 64 | 986 | 38,783 | 0.58 ms |
-| 20,000 | 64 | 3,397 | 55,917 | 0.84 ms |
+| 240 | 64 | 33 | 62 | 1.29 ms |
+| 900 | 64 | 103 | 39 | 1.39 ms |
+| 900 | 28 | 103 | 83 | 3.36 ms |
+| 4,000 | 64 | 446 | 33 | 1.35 ms |
+| 20,000 | 64 | 1,540 | 30 | 1.94 ms |
 
-Two columns per pixel is expensive in the same way in both toolkits: ~40k primitives, ~87k at a
-28 px line. Scene building is 0.6–1.4 ms of a 16 ms frame, so the geometry is not the problem; the
-primitive count is, and both arms would want one filled `Path` per line or a texture instead.
+The first build of this file drew **one quad per waveform column**: 36,000–87,000 primitives a
+frame, 0.6–1.4 ms to build and a crawl to scroll, because every one of those quads went through
+`paint_quad` and the instance buffers on every frame. The waveform is now a single filled `Path`
+holding one sub-path per segment of the whole stack — 30–83 primitives, at the price of 1.3–3.4 ms
+of path building. The paint cost fell by three orders of magnitude and the build cost rose by two:
+that is the right trade for scrolling, and it is also the finding — **the per-frame rebuild is the
+cost, not the toolkit**. A real app caches the stack and translates it.
+
 There is no equivalent number for egui: the prototype has no instrumentation, and adding it means
 editing the arm that is supposed to stay untouched. That is a gap in this report, not a result.
+
+## What the first build of this spike got wrong
+
+Worth recording, because it is the part a reader would otherwise blame on GPUI:
+
+- **It drew the synthetic signal, not the piece.** `peaks::synthetic` is noise by construction: a
+  solid grey band where the egui prototype shows Garner. The spike now opens the prototype's own
+  default recording and only falls back to the synthetic signal when the file is missing.
+- **It used the wrong part palette.** The prototype's demo content hardcodes `Muted`; the ticket 08
+  answer opens on `Sorbet`. The spike now applies the palette over the parts, and `p` cycles the
+  four sets.
+- **It ignored `gpui-kit`'s theme.** The chrome was painted with a hand-rolled palette. It now
+  reads `cx.theme()` — background, border, foreground, muted — so the header, the footer and the
+  controls follow the kit's theme and `primary`/`secondary` styling.
+- **One quad per waveform column**, above.
+- **It aliased at fit zoom.** A column spanning many peak buckets was sampled at one instant, so
+  the whole-piece view came out as a zigzag; each column now asks `Peaks::range` for the span it
+  covers, and falls back to the instant when the column is narrower than one bucket.
+- Small ones: block corner radius, the ignored-part veil, the mark casing, the line-index gutter.
 
 ## Findings
 

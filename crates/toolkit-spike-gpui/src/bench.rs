@@ -54,6 +54,7 @@ pub fn run(peaks: Peaks) {
             line_height,
             scroll: 0.0,
             palette: ThemePreset::GitHubDark.palette(),
+            show_numbers: false,
         };
 
         let origin = point(px(0.0), px(0.0));

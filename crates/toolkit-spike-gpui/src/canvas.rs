@@ -2,10 +2,9 @@
 //! keep around — a `canvas` gives you the bounds of the element in a `prepaint` step and the
 //! window in a `paint` step, so the view's job is to turn state into a list of primitives.
 //!
-//! The egui prototype does the same thing differently: it calls `painter.rect_filled` straight
-//! from the frame function. Here the two steps are separated on purpose by the toolkit, and the
-//! spike keeps them separate too rather than doing the work in `paint`: a `Scene` can be
-//! inspected, counted and tested, which a closure that paints cannot.
+//! Two shapes carry almost everything: a filled `Path` per waveform segment, and rounded quads for
+//! the part blocks. The first build drew one quad per waveform column — 36,000 primitives a frame
+//! — which is what made scrolling crawl; a silhouette is two points per pixel in a single path.
 
 use std::rc::Rc;
 
@@ -20,6 +19,8 @@ use crate::peaks::Peaks;
 /// parts read as beads on a rail rather than as a continuous surface.
 const GAP: f32 = 2.0;
 const INSET: f32 = 2.0;
+/// Block corner radius, from the ticket 08 answer.
+const BLOCK_RADIUS: f32 = 3.0;
 /// Width of the minimap rail, as in the ticket 08 answer.
 pub const MINIMAP_WIDTH: f32 = 52.0;
 
@@ -35,6 +36,7 @@ pub struct ViewState {
     pub line_height: f32,
     pub scroll: f32,
     pub palette: Palette,
+    pub show_numbers: bool,
 }
 
 pub struct Label {
@@ -46,8 +48,8 @@ pub struct Label {
 }
 
 pub struct Scene {
-    pub quads: Vec<(Bounds<Pixels>, Rgba)>,
-    /// Real `Path`s, to exercise the stroke API the ticket 02 note said did not exist.
+    pub quads: Vec<(Bounds<Pixels>, Corners<Pixels>, Rgba)>,
+    /// Real `Path`s: the waveform silhouettes, the playhead's triangle, the minimap's thumb.
     pub paths: Vec<(Path, Rgba)>,
     pub labels: Vec<Label>,
     /// Window coordinates: `paint_quad` paints in the window, not in the element, so the origin of
@@ -65,55 +67,59 @@ impl Scene {
         }
     }
 
-    /// A filled triangle, as a `Path`: the playhead's marker.
-    fn triangle(&mut self, cx: f32, top: f32, half: f32, height: f32, colour: Color32) {
-        let mut builder = PathBuilder::fill();
-        let origin = self.origin;
-        let at = |x: f32, y: f32| point(origin.x + px(x), origin.y + px(y));
-        builder.move_to(at(cx - half, top));
-        builder.line_to(at(cx + half, top));
-        builder.line_to(at(cx, top + height));
-        builder.close();
-        if let Ok(path) = builder.build() {
-            self.paths.push((path, rgba(colour)));
-        }
-    }
-
-    /// A stroked rectangle: the minimap's thumb outline.
-    fn stroke_rect(&mut self, x: f32, y: f32, w: f32, h: f32, colour: Color32) {
-        let mut builder = PathBuilder::stroke(px(1.0));
-        let origin = self.origin;
-        let at = |x: f32, y: f32| point(origin.x + px(x), origin.y + px(y));
-        builder.move_to(at(x, y));
-        builder.line_to(at(x + w, y));
-        builder.line_to(at(x + w, y + h));
-        builder.line_to(at(x, y + h));
-        builder.close();
-        if let Ok(path) = builder.build() {
-            self.paths.push((path, rgba(colour)));
-        }
+    fn at(&self, x: f32, y: f32) -> Point<Pixels> {
+        point(self.origin.x + px(x), self.origin.y + px(y))
     }
 
     fn rect(&mut self, x: f32, y: f32, w: f32, h: f32, colour: Color32) {
+        self.rounded(x, y, w, h, 0.0, colour);
+    }
+
+    fn rounded(&mut self, x: f32, y: f32, w: f32, h: f32, radius: f32, colour: Color32) {
         if w <= 0.0 || h <= 0.0 {
             return;
         }
         self.quads.push((
             Bounds {
-                origin: point(
-                    self.origin.x + px(x),
-                    self.origin.y + px(y),
-                ),
+                origin: self.at(x, y),
                 size: size(px(w), px(h)),
             },
+            px(radius).into(),
             rgba(colour),
         ));
+    }
+
+    /// A filled triangle, as a `Path`: the playhead's marker.
+    fn triangle(&mut self, cx: f32, top: f32, half: f32, height: f32, colour: Color32) {
+        let mut builder = PathBuilder::fill();
+        builder.move_to(self.at(cx - half, top));
+        builder.line_to(self.at(cx + half, top));
+        builder.line_to(self.at(cx, top + height));
+        builder.close();
+        self.push_path(builder, colour);
+    }
+
+    /// A stroked rectangle: the minimap's thumb outline.
+    fn stroke_rect(&mut self, x: f32, y: f32, w: f32, h: f32, colour: Color32) {
+        let mut builder = PathBuilder::stroke(px(1.0));
+        builder.move_to(self.at(x, y));
+        builder.line_to(self.at(x + w, y));
+        builder.line_to(self.at(x + w, y + h));
+        builder.line_to(self.at(x, y + h));
+        builder.close();
+        self.push_path(builder, colour);
+    }
+
+    fn push_path(&mut self, builder: PathBuilder, colour: Color32) {
+        if let Ok(path) = builder.build() {
+            self.paths.push((path, rgba(colour)));
+        }
     }
 }
 
 pub fn paint(scene: &Scene, window: &mut Window, cx: &mut App) {
-    for (bounds, colour) in &scene.quads {
-        window.paint_quad(fill(*bounds, *colour));
+    for (bounds, corners, colour) in &scene.quads {
+        window.paint_quad(fill(*bounds, *colour).corner_radii(*corners));
     }
     for (path, colour) in &scene.paths {
         window.paint_path(path.clone(), *colour);
@@ -163,6 +169,10 @@ pub fn build(state: &ViewState, origin: Point<Pixels>, width: f32, height: f32) 
     let last = (((state.scroll + height) / line_height).ceil() as usize).min(state.lines.len());
 
     let playhead_line = layout::line_index_at(&state.lines, state.session.playhead);
+    let gutter = if state.show_numbers { 34.0 } else { 0.0 };
+    // Every waveform segment in the stack is a disjoint sub-path of one fill: one tessellation a
+    // frame instead of one per line, which is what the scroll cost was made of.
+    let mut wave = PathBuilder::fill();
 
     for index in first..last {
         let line = &state.lines[index];
@@ -170,7 +180,6 @@ pub fn build(state: &ViewState, origin: Point<Pixels>, width: f32, height: f32) 
         let card_top = top + 1.0;
         let card_bottom = top + line_height - GAP;
 
-        // The row the playhead sits on is highlighted from edge to edge, under everything else.
         if playhead_line == Some(index) {
             scene.rect(
                 0.0,
@@ -181,80 +190,130 @@ pub fn build(state: &ViewState, origin: Point<Pixels>, width: f32, height: f32) 
             );
         }
 
-        let segments = segments_of(state, line, width);
+        let segments = segments_of(state, line);
 
-        // 1. The part blocks.
+        // 1. The part blocks, rounded, inset from each other.
         for &(occurrence, lo, hi) in &segments {
             let colour = part_colour(state, occurrence);
-            let x1 = layout::time_to_x(lo, line, zoom) + INSET;
-            let x2 = (layout::time_to_x(hi, line, zoom) - INSET).max(x1 + 1.0);
+            let x1 = gutter + layout::time_to_x(lo, line, zoom) + INSET;
+            let x2 = (gutter + layout::time_to_x(hi, line, zoom) - INSET).max(x1 + 1.0);
             let ignored = state.structure.is_ignored(occurrence);
-            scene.rect(
+            scene.rounded(
                 x1,
                 card_top,
                 x2 - x1,
                 card_bottom - card_top,
+                BLOCK_RADIUS,
                 if ignored { colour.with_alpha(120) } else { colour },
             );
-            if x2 - x1 > 26.0 {
-                scene.labels.push(Label {
-                    x: x1 + 9.0,
-                    y: card_top + 4.0,
-                    text: state.structure.parts[state.structure.occurrences[occurrence].part]
-                        .name
-                        .clone(),
-                    colour: contrasting_text(colour),
-                    size: 10.5,
-                });
-            }
         }
 
-        // 2. The waveform, two columns per pixel, clipped to its block.
+        // 2. The waveform: one filled silhouette per block, clipped to it, so it never runs past
+        //    the colour onto the surface.
         let wave_colour = palette.wave_on_block();
-        for &(_, lo, hi) in &segments {
-            let x1 = layout::time_to_x(lo, line, zoom) + INSET;
-            let x2 = (layout::time_to_x(hi, line, zoom) - INSET).max(x1 + 1.0);
-            let columns = (((x2 - x1) * 2.0).ceil() as usize).clamp(2, 4000);
-            let step = (x2 - x1) / columns as f32;
-            let mid = (card_top + card_bottom) * 0.5;
-            let amplitude = (card_bottom - card_top) * 0.46;
-            for column in 0..columns {
-                let x = x1 + column as f32 * step;
-                let t = layout::x_to_time(x, line, zoom);
-                let (low, high) = state.peaks.at(t);
-                let y_top = mid - high.clamp(-1.0, 1.0) * amplitude;
-                let y_bottom = mid - low.clamp(-1.0, 1.0) * amplitude;
-                scene.rect(
-                    x,
-                    y_top,
-                    step.max(0.5),
-                    (y_bottom - y_top).max(0.5),
-                    wave_colour,
-                );
-            }
+        let mid = (card_top + card_bottom) * 0.5;
+        let amplitude = (card_bottom - card_top) * 0.46;
+        for &(occurrence, lo, hi) in &segments {
+            let x1 = gutter + layout::time_to_x(lo, line, zoom) + INSET + 1.0;
+            let x2 = (gutter + layout::time_to_x(hi, line, zoom) - INSET - 1.0).max(x1 + 1.0);
+            let ignored = state.structure.is_ignored(occurrence);
+            let colour = if ignored {
+                wave_colour.with_alpha(90)
+            } else {
+                wave_colour
+            };
+            scene.waveform(
+                &mut wave,
+                x1,
+                x2,
+                line,
+                zoom,
+                &state.peaks,
+                mid,
+                amplitude,
+                colour,
+            );
         }
 
-        // 3. The marks: a bead on the line with a hairline under it, clipped to the card.
+        // 2b. A part that does not count recedes: a veil of the surface colour over its block and
+        //     its waveform, because one path cannot carry a second colour.
+        for &(occurrence, lo, hi) in &segments {
+            if !state.structure.is_ignored(occurrence) {
+                continue;
+            }
+            let x1 = gutter + layout::time_to_x(lo, line, zoom) + INSET;
+            let x2 = (gutter + layout::time_to_x(hi, line, zoom) - INSET).max(x1 + 1.0);
+            scene.rounded(
+                x1,
+                card_top,
+                x2 - x1,
+                card_bottom - card_top,
+                BLOCK_RADIUS,
+                palette.surface.with_alpha(190),
+            );
+        }
+
+        // 3. Part names, at the top of their band; the band colour runs behind them.
+        for &(occurrence, lo, hi) in &segments {
+            let x1 = gutter + layout::time_to_x(lo, line, zoom) + INSET;
+            let x2 = gutter + layout::time_to_x(hi, line, zoom) - INSET;
+            if x2 - x1 < 26.0 {
+                continue;
+            }
+            let colour = part_colour(state, occurrence);
+            scene.labels.push(Label {
+                x: x1 + 9.0,
+                y: card_top + 3.0,
+                text: state.structure.parts[state.structure.occurrences[occurrence].part]
+                    .name
+                    .clone(),
+                colour: contrasting_text(colour),
+                size: 10.5,
+            });
+        }
+
+        // 4. The marks: a bead on the line with a hairline under it, the bead cased so it reads on
+        //    a saturated block.
         for layer in state.layers.iter().filter(|layer| layer.visible) {
             for &t in &layer.marks {
                 if t < line.start || t >= line.end {
                     continue;
                 }
-                let x = layout::time_to_x(t, line, zoom);
-                scene.rect(x - 0.75, card_top + 3.0, 1.5, card_bottom - card_top - 3.0, layer.color);
-                scene.rect(x - 3.0, card_top + 1.0, 6.0, 6.0, layer.color);
+                let x = gutter + layout::time_to_x(t, line, zoom);
+                scene.rect(
+                    x - 0.75,
+                    card_top + 4.0,
+                    1.5,
+                    card_bottom - card_top - 3.0,
+                    alpha_mix(layer.color, palette.surface, 0.45),
+                );
+                scene.rounded(
+                    x - 3.5,
+                    card_top + 1.5,
+                    7.0,
+                    7.0,
+                    3.5,
+                    alpha_mix(layer.color, palette.surface, 0.55),
+                );
+                scene.rounded(x - 2.5, card_top + 2.5, 5.0, 5.0, 2.5, layer.color);
             }
         }
 
-        // 4. The range: one band per line, brackets on the real boundaries only.
+        // 5. The range: one band per line, brackets on the real boundaries only.
         if let Some((start, end)) = state.session.selection.or(state.session.loop_range) {
             let lo = start.max(line.start);
             let hi = end.min(line.end);
             if hi > lo {
-                let x1 = layout::time_to_x(lo, line, zoom);
-                let x2 = layout::time_to_x(hi, line, zoom);
+                let x1 = gutter + layout::time_to_x(lo, line, zoom);
+                let x2 = gutter + layout::time_to_x(hi, line, zoom);
                 let colour = palette.loop_colour;
-                scene.rect(x1, card_top, x2 - x1, card_bottom - card_top, colour.with_alpha(26));
+                scene.rect(
+                    x1,
+                    card_top,
+                    x2 - x1,
+                    card_bottom - card_top,
+                    colour.with_alpha(26),
+                );
                 // Brackets: a post at the real boundary and a short cap top and bottom, never a
                 // rule across the band, which would invent a boundary at every line break.
                 if start >= line.start && start < line.end {
@@ -270,15 +329,85 @@ pub fn build(state: &ViewState, origin: Point<Pixels>, width: f32, height: f32) 
             }
         }
 
-        // 5. The playhead: a white line and a triangle, overhanging the card gap.
+        // 6. The playhead: a white line and a triangle, overhanging the card gap.
         if playhead_line == Some(index) {
-            let x = layout::time_to_x(state.session.playhead, line, zoom);
+            let x = gutter + layout::time_to_x(state.session.playhead, line, zoom);
             scene.rect(x - 0.75, top, 1.5, line_height, palette.playhead);
             scene.triangle(x, top, 4.5, 5.0, palette.playhead);
         }
+
+        // 7. The gutter, when it is on: only the line index, never a timecode.
+        if state.show_numbers {
+            scene.labels.push(Label {
+                x: 10.0,
+                y: (card_top + card_bottom) * 0.5 - 6.0,
+                text: format!("{}", index + 1),
+                colour: palette.text_dim,
+                size: 9.0,
+            });
+        }
     }
 
+    scene.push_path(wave, palette.wave_on_block());
     scene
+}
+
+impl Scene {
+    /// The envelope as a filled sub-path: the upper edge left to right, the lower edge back.: the upper edge left to right, the lower edge back.
+    /// Two columns per pixel, one colour, so it reads as a solid shape rather than drawn lines.
+    #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments)]
+    fn waveform(
+        &mut self,
+        builder: &mut PathBuilder,
+        x1: f32,
+        x2: f32,
+        line: &Line,
+        zoom: f32,
+        peaks: &Peaks,
+        mid: f32,
+        amplitude: f32,
+        _colour: Color32,
+    ) {
+        if x2 - x1 < 1.0 {
+            return;
+        }
+        // One sample per pixel: two per pixel doubles the points and the tessellation for a
+        // difference no one can see at 1x.
+        let steps = (x2 - x1).ceil().max(2.0) as usize;
+        let step = (x2 - x1) / steps as f32;
+        // A column spans a slice of time, and at fit zoom that slice holds many peak buckets:
+        // sampling one instant aliases into a zigzag, so the column asks for the range it covers.
+        // A column narrower than one peak bucket has no range to scan; it asks for its instant.
+        let bucket = 1.0 / 120.0;
+        let envelope = |column: usize| {
+            let x = x1 + column as f32 * step;
+            let t0 = layout::x_to_time(x, line, zoom);
+            let t1 = layout::x_to_time(x + step, line, zoom);
+            let peaks = if t1 - t0 < bucket {
+                peaks.at(t0)
+            } else {
+                peaks.range(t0, t1)
+            };
+            (x, peaks)
+        };
+        for column in 0..=steps {
+            let (x, (_, high)) = envelope(column);
+            let y = mid - high.clamp(-1.0, 1.0) * amplitude;
+            let at = self.at(x, y);
+            if column == 0 {
+                builder.move_to(at);
+            } else {
+                builder.line_to(at);
+            }
+        }
+        for column in (0..=steps).rev() {
+            let (x, (low, _)) = envelope(column);
+            let y = mid - low.clamp(-1.0, 1.0) * amplitude;
+            builder.line_to(self.at(x, y));
+        }
+        builder.close();
+    }
 }
 
 /// The minimap behaves like a scrollbar: whole part bands, a sparse waveform, the range, the
@@ -292,33 +421,36 @@ pub fn build_minimap(state: &ViewState, origin: Point<Pixels>, width: f32, heigh
     }
     let y_of = |t: f64| ((t / duration) as f32 * height).clamp(0.0, height);
 
-    let (region_start, _) = state.session.region(duration);
-    let _ = region_start;
-
     for (index, occurrence) in state.structure.occurrences.iter().enumerate() {
-        let start = occurrence.start;
-        let end = state.structure.end_of(index);
-        let y1 = y_of(start);
-        let y2 = y_of(end);
+        let y1 = y_of(occurrence.start);
+        let y2 = y_of(state.structure.end_of(index));
         let colour = part_colour(state, index);
         scene.rect(0.0, y1, width, (y2 - y1).max(1.0), colour.with_alpha(150));
     }
 
-    // A sparse silhouette, one row per pixel.
-    let rows = (height as usize).clamp(1, 2000);
-    for row in 0..rows {
-        let t = row as f64 / rows as f64 * duration;
-        let (low, high) = state.peaks.at(t);
-        let mid = row as f32;
-        let amplitude = (high - low).abs() * 6.0;
-        scene.rect(
-            width * 0.25,
-            mid - amplitude * 0.5,
-            width * 0.5,
-            amplitude.max(1.0),
-            palette.wave.with_alpha(70),
-        );
+    // A continuous silhouette, one path over the whole piece.
+    let rows = (height as usize).clamp(2, 2000);
+    let mut builder = PathBuilder::fill();
+    let span = duration / rows as f64;
+    for row in 0..=rows {
+        let t = row as f64 * span;
+        let (_, high) = state.peaks.range(t, t + span);
+        let y = row as f32 - high.clamp(-1.0, 1.0) * 7.0;
+        let at = scene.at(width * 0.5, y);
+        if row == 0 {
+            builder.move_to(at);
+        } else {
+            builder.line_to(at);
+        }
     }
+    for row in (0..=rows).rev() {
+        let t = row as f64 * span;
+        let (low, _) = state.peaks.range(t, t + span);
+        let y = row as f32 - low.clamp(-1.0, 1.0) * 7.0;
+        builder.line_to(scene.at(width * 0.5, y));
+    }
+    builder.close();
+    scene.push_path(builder, palette.wave.with_alpha(110));
 
     if let Some((start, end)) = state.session.selection.or(state.session.loop_range) {
         scene.rect(
@@ -361,7 +493,7 @@ impl ViewState {
 }
 
 /// The occurrences a line shows, clipped to it.
-fn segments_of(state: &ViewState, line: &Line, width: f32) -> Vec<(usize, f64, f64)> {
+fn segments_of(state: &ViewState, line: &Line) -> Vec<(usize, f64, f64)> {
     let mut segments = Vec::new();
     let first = state
         .structure
@@ -380,12 +512,21 @@ fn segments_of(state: &ViewState, line: &Line, width: f32) -> Vec<(usize, f64, f
             segments.push((index, lo, hi));
         }
     }
-    let _ = width;
     segments
 }
 
 fn part_colour(state: &ViewState, occurrence: usize) -> Color32 {
     state.structure.color_of(occurrence)
+}
+
+/// Between a colour and the surface: the casing of a bead, the veil over an ignored part.
+fn alpha_mix(colour: Color32, surface: Color32, towards_surface: f32) -> Color32 {
+    let mix = |a: u8, b: u8| (a as f32 * (1.0 - towards_surface) + b as f32 * towards_surface) as u8;
+    Color32::from_rgb(
+        mix(colour.r, surface.r),
+        mix(colour.g, surface.g),
+        mix(colour.b, surface.b),
+    )
 }
 
 /// Black or white, whichever reads on the part colour.

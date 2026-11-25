@@ -6,6 +6,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use gpui_kit::component::{
+    ActiveTheme as _,
     Sizable as _,
     button::Button,
     slider::{Slider, SliderState},
@@ -60,6 +61,12 @@ pub struct Spike {
     _slider_subscription: Option<Subscription>,
     /// The last measured frame time, so the report can quote a number instead of a feeling.
     pub last_frame_ms: f32,
+    /// The line-index gutter, off by default as in the ticket 08 answer.
+    show_numbers: bool,
+    /// Sorbet by default: the ticket 08 answer's palette, not the one the demo content hardcodes.
+    part_palette: model::PartPalette,
+    /// The app opens fitted, like the prototype.
+    fitted: bool,
     /// `SPIKE_EMPTY=1`: an empty window, to tell GPUI's own idle cost from this spike's.
     empty: bool,
 }
@@ -94,6 +101,9 @@ impl Spike {
             }),
             _slider_subscription: None,
             last_frame_ms: 0.0,
+            show_numbers: false,
+            part_palette: model::PartPalette::Sorbet,
+            fitted: false,
             empty: std::env::var("SPIKE_EMPTY").is_ok(),
         };
         let slider = spike.line_height_slider.clone();
@@ -105,6 +115,7 @@ impl Spike {
         }));
         spike.session.loop_range = Some((12.0, 34.0));
         spike.session.selection = Some((12.0, 34.0));
+        spike.restructure();
         spike
     }
 
@@ -136,7 +147,21 @@ impl Spike {
             line_height: self.line_height,
             scroll: self.scroll.offset,
             palette: self.palette(),
+            show_numbers: self.show_numbers,
         }
+    }
+
+    /// The demo structure hardcodes the Muted set; the ticket 08 answer opens on Sorbet, so the
+    /// palette is applied over the parts rather than baked into the content.
+    fn restructure(&mut self) {
+        let duration = self.structure.duration();
+        let mut structure = model::demo_structure(duration, 7);
+        let colours = self.part_palette.colours();
+        for (part, colour) in structure.parts.iter_mut().zip(colours) {
+            part.color = colour;
+        }
+        self.structure = Rc::new(structure);
+        self.layers = Rc::new(model::demo_layers(&self.structure, duration, 7));
     }
 
     fn fit_piece(&mut self, width: f32, height: f32) {
@@ -226,6 +251,16 @@ impl Spike {
             "1" => self.breaker = Breaker::TimeGrid,
             "2" => self.breaker = Breaker::Parts,
             "t" => self.theme = self.theme.next(),
+            "n" => self.show_numbers = !self.show_numbers,
+            "p" => {
+                self.part_palette = match self.part_palette {
+                    model::PartPalette::Sorbet => model::PartPalette::Muted,
+                    model::PartPalette::Muted => model::PartPalette::Mineral,
+                    model::PartPalette::Mineral => model::PartPalette::Signal,
+                    model::PartPalette::Signal => model::PartPalette::Sorbet,
+                };
+                self.restructure();
+            }
             "m" => self.scroll.set_model(self.scroll.model.next()),
             "i" => {
                 self.session.isolate = self.session.selection.or(self.session.loop_range);
@@ -291,7 +326,6 @@ impl Render for Spike {
         if self.empty {
             return div().size_full().into_any_element();
         }
-        let palette = self.palette();
         let entity = cx.entity();
 
         let main_entity = entity.clone();
@@ -301,6 +335,10 @@ impl Render for Spike {
                 let height = f32::from(bounds.size.height);
                 main_entity.update(cx, |this, _| {
                     this.canvas_bounds = Some(bounds);
+                    if !this.fitted {
+                        this.fitted = true;
+                        this.fit_piece(width, height);
+                    }
                     this.rebuild_lines(width);
                     this.scroll.clamp(this.max_scroll());
                     let state = this.snapshot();
@@ -334,9 +372,7 @@ impl Render for Spike {
         let root = div()
             .flex()
             .flex_col()
-            .size_full()
-            .bg(rgba(palette.bg))
-            .text_color(rgba(palette.text));
+            .size_full();
         if bare {
             return root
                 .child(
@@ -361,8 +397,8 @@ impl Render for Spike {
             .flex()
             .flex_col()
             .size_full()
-            .bg(rgba(palette.bg))
-            .text_color(rgba(palette.text))
+            .bg(cx.theme().colors.background)
+            .text_color(cx.theme().colors.foreground)
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::on_key))
             .on_scroll(cx.listener(Self::on_wheel))
@@ -383,14 +419,17 @@ impl Render for Spike {
                             .child(minimap_canvas),
                     ),
             )
-            .child(self.footer())
+            .child(self.footer(cx))
             .into_any_element()
     }
 }
 
 impl Spike {
     fn header(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let palette = self.palette();
+        // The chrome follows the kit's theme, not the canvas palette: the document has its own
+        // colours (Blocks is deliberately a black or white surface) and the shell is the app's.
+        let theme = cx.theme();
+        let muted = theme.colors.muted_foreground;
         div()
             .flex()
             .flex_row()
@@ -399,10 +438,11 @@ impl Spike {
             .px_3()
             .py_2()
             .flex_none()
-            .bg(rgba(palette.bg))
+            .bg(theme.colors.background)
             .border_b_1()
-            .border_color(rgba(palette.line_edge))
-            .text_size(px(11.5))
+            .border_color(theme.colors.border)
+            .text_color(theme.colors.foreground)
+            .text_size(px(12.0))
             .child(
                 Button::new("breaker")
                     .small()
@@ -451,28 +491,27 @@ impl Spike {
                     .gap_2()
                     .w(px(220.0))
                     .child(
-                        div()
-                            .text_color(rgba(palette.text_dim))
-                            .child("Line height"),
+                        div().text_color(muted).child("Line height"),
                     )
                     .child(Slider::new(&self.line_height_slider)),
             )
-            .child(div().text_color(rgba(palette.text_dim)).child(format!(
+            .child(div().text_color(muted).child(format!(
                 "zoom {:.0} px/s · {} lines · {} marks",
                 self.zoom,
                 self.lines.len(),
                 self.layers.iter().map(|layer| layer.marks.len()).sum::<usize>()
             )))
-            .child(div().text_color(rgba(palette.text_dim)).child(format!(
-                "scroll {} · {} · playhead {}",
+            .child(div().text_color(muted).child(format!(
+                "{} · scroll {} · {} · playhead {}",
+                self.part_palette.label(),
                 self.scroll.model.label(),
                 self.theme.label(),
                 layout::timecode(self.session.playhead)
             )))
     }
 
-    fn footer(&self) -> impl IntoElement {
-        let palette = self.palette();
+    fn footer(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let muted = cx.theme().colors.muted_foreground;
         div()
             .flex()
             .flex_row()
@@ -481,7 +520,7 @@ impl Spike {
             .py_1()
             .flex_none()
             .text_size(px(10.5))
-            .text_color(rgba(palette.text_dim))
+            .text_color(muted)
             .child(layout::timecode(self.structure.duration()))
             .child(format!(
                 "{} lines at {:.0} px · {} marks on {} layers",

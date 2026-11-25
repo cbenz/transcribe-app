@@ -28,23 +28,39 @@ mod shared;
 
 use gpui_kit::*;
 
+/// `~/Music/Transcription/Erroll Garner - Like It Is.m4a`, the recording the egui prototype opens
+/// by default. Missing on another machine, the spike falls back to the synthetic signal.
+fn default_file() -> Option<std::path::PathBuf> {
+    let home = std::env::var_os("HOME")?;
+    let path = std::path::PathBuf::from(home)
+        .join("Music/Transcription")
+        .join("Erroll Garner - Like It Is.m4a");
+    path.is_file().then_some(path)
+}
+
 fn main() {
     let mut args = std::env::args().skip(1);
     let mut scene_bench = false;
     let mut file = None;
+    let mut synthetic = false;
     for arg in args.by_ref() {
-        if arg == "--scene-bench" {
-            scene_bench = true;
-        } else {
-            file = Some(arg);
+        match arg.as_str() {
+            "--scene-bench" => scene_bench = true,
+            "--synthetic" => synthetic = true,
+            _ => file = Some(arg),
         }
     }
+    // The prototype's default: the piece the ticket 08 answer was judged on. A spike run on the
+    // synthetic signal compares two different pictures, not two toolkits.
+    let file: Option<std::path::PathBuf> = file
+        .map(std::path::PathBuf::from)
+        .or_else(|| (!synthetic).then(default_file).flatten());
 
     let peaks = match &file {
-        Some(path) => match peaks::load(std::path::Path::new(path)) {
+        Some(path) => match peaks::load(&path) {
             Ok(peaks) => peaks,
             Err(error) => {
-                eprintln!("{path}: {error}");
+                eprintln!("{}: {error}", path.display());
                 std::process::exit(1);
             }
         },
