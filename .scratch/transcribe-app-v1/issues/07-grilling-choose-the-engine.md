@@ -1,7 +1,7 @@
 # Choose the time-stretch engine
 
 Type: grilling
-Status: open
+Status: claimed
 Blocked by: 06
 
 ## Question
