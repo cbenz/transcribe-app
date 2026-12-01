@@ -96,3 +96,9 @@ _Avoid_: action, operation, handler
 **Edit**:
 The record of one change to the document, as the history keeps it; undoing it restores the document to the state before it.
 _Avoid_: command, transaction, changeset
+
+### Playback
+
+**Engine**:
+The time-stretch implementation the player runs, chosen in the preferences, one at a time. It changes how the recording sounds when slowed or transposed, never what the project contains.
+_Avoid_: algorithm, stretcher, backend, DSP
