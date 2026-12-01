@@ -8,8 +8,9 @@ waveform, mark the structure (A/B/A/C with dynamic repeats), navigate by keyboar
 cell, save the project. The specification names the domain types and the project file
 schema, not only prose. A builder can execute it without re-deciding anything.
 
-The route runs through one decision the spec depends on: which time-stretch engine to use,
-established by a desktop bench.
+The route runs through two decisions the spec depends on, established by a desktop bench: which
+time-stretch engines the app ships and how the user chooses between them, and what owns the
+transport those engines plug into.
 
 ## Notes
 
@@ -27,9 +28,10 @@ established by a desktop bench.
 - The data model must leave room for what follows v1 (tempo, chord grids, notes, tags)
   without pretending to design it now.
 - Time-stretch target: usable down to 0.1x on solo piano without warble or smeared
-  transients. The engine decides more than the UI does.
+  transients. The engine decides more than the UI does, which is why the engine is a user
+  preference rather than a build-time choice (ADR-0005).
 - Free software only, no paid licence. GPL engines (Rubber Band) are acceptable; the
-  distribution consequence belongs in the ADR that picks the engine.
+  distribution consequence belongs in the ADR that picks the engine set.
 - Facts already gathered: [Rust time-stretch engines survey](issues/01-research-rust-time-stretch-engines.md),
   [Rust GUI toolkit survey](issues/02-research-rust-gui-toolkits.md).
 
@@ -42,6 +44,8 @@ established by a desktop bench.
 - [Objective metrics for slowdown quality](issues/11-research-objective-slowdown-metrics.md): no published scalar predicts perceived quality, so the bench reports a named vector — warble as periodic FM in cents, three transient ratios — and ranks nothing on kurtosis.
 - [Multi-line waveform view](issues/08-prototype-multi-line-waveform.md): the piece is a stack of lines at **one global time scale** (`px/s`), with part changes as the default line break and Continuous as the fallback before a structure exists; fixed bars dropped (no tempo in v1). Two zoom factors, `px/s` and `px per line`; `Fit piece` moves both, `z` fits the selection, the app opens fitted, and `ctrl+wheel` anchors the row under the pointer (no horizontal pan, so no horizontal anchor). Selection and loop are one amber range, drawn as a segment-built outline across lines, `Brackets` by default; playhead is a white triangle and line overhanging the block gap; marks are beads with a bevel. Blocks is the default look with Sorbet parts on GitHub dark/light themes; `Intro`/`Outro` neutral and `Ignored` veiled; line numbers off. The right rail is a fixed-width minimap acting as a scrollbar, not a seek surface. Prototype kept as primary source in `crates/waveform-prototype`, no code promoted.
 - [Commands, shortcuts and undo/redo](issues/04-grilling-commands-shortcuts-undo.md): one command table dispatched by a single function, undo as document snapshots, and a hard line between the `Document` (the work, undoable) and the `Session` (playhead, rate, loop, selection, saved but never undone). Shortcuts live in a user settings file holding overrides only, remapped from the interface. Reasoning in ADR-0003. Internationalisation carved out to ticket 15.
+- [What `timestretch` computes and where it stands](issues/17-research-timestretch-method.md): a multi-resolution phase vocoder with an onset splitter and grain synthesis, pure Rust and MIT, whose real edge is player plumbing (`StreamSession` owns seek, loop, position, latency) but whose attack placement at 0.1x is the weakest of the three and which has no formant stage; Rubber Band's CLI is its own quality bar, and no independent measurement of it exists yet.
+- [Choose the time-stretch engine](issues/07-grilling-choose-the-engine.md): v1 ships **several engines** and the user picks one in the preferences; the set is Signalsmith Stretch and timestretch, SoundTouch dropped, Rubber Band declined for GPL but kept in the bench. App stays MIT. Factor: slider 0.1x–2x (configurable later), exact value typeable, hard bounds 0.05x–4x in the `Session`, nothing promised below 0.25x. Pitch goes through the chosen engine's own stage, never a separate engine; formants only where an engine has them. The app owns the `Player` seam, no crate type crosses it. ADR-0005 and ADR-0006. The default engine waits on ticket 18.
 - [Project file schema](issues/05-grilling-project-file-schema.md): one pretty-printed JSON file, `<audio stem>.transcribe`, with three blocks — `document` (undoable), `session` (never undone), `media` (a relative path, an absolute path, a size and a BLAKE3 hash). The structure is stored factored: a `Group` carries the pattern's part slots with no timecode, a `Group occurrence` carries the times of one pass, and a pass that matches no pattern stands alone with `group: null` — so a group occurrence cannot contradict its group. Nothing derived is written: no repeat count, no `form`, no peaks (content-addressed cache in `$XDG_CACHE_HOME`), no `next_id` (recomputed as `max + 1`). Ids are `u64`, one namespace, never reused in a session. Pitch correction is stored in cents beside the session's transposition. Reasoning in ADR-0004, which amends 0001 and overrules the polarity research 12 recommended.
 
 - [Workspace layout](issues/09-prototype-workspace-layout.md): one canvas and one view (the ticket 08 stack; a mono-line view was built and dropped, so v1 never pans horizontally and time always wraps into lines); tracks are rows inside each line — chords at the top of the part's card, marks as labelled beads on the waveform, no lane per layer, no spectrum row, part colours mutable to one neutral; the document is a resizable **Panel**, never a mode, with two views (structure by part, lists of marks) and the palette as the command surface. Mark and structure editing in the panel is ticket 16. Vocabulary in `GLOSSARY.md` (`Panel`), primary source in `crates/waveform-prototype`.
