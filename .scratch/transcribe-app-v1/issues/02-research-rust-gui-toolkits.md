@@ -21,3 +21,14 @@ bar, breaking changes at each minor release. Slint 1.18 is the fallback (Android
 documented, native menus, GPLv3 or royalty-free with attribution). GPUI has no Android
 target at all, is pre-1.0, and `paint_path` fills without stroke. iced has no upstream
 accessibility and declares mobile out of scope.
+
+## Amendment (2026-11-25)
+
+Partially superseded by [Toolkit choice by prototype](18-prototype-choose-the-gui-toolkit.md).
+
+The author dropped the Android ground, so a recommendation that leaned on it has to be re-earned.
+Three of the four grounds above have expired or become moot — `paint_path` strokes and gradients
+ship in `gpui-pre`, the Android target is moot, the release lag is now a third-party snapshot
+rather than a year — and `gpui-kit` has appeared since, covering the shell this survey did not
+consider. The recommendation still stands until the prototype decides; the verdict becomes
+ADR-0005, and this ticket is amended with a pointer, never rewritten.

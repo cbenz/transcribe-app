@@ -138,6 +138,38 @@ act on, not a ranking.
   many API lookups came back empty. The egui figure is known: the ticket 08 prototype went from
   nothing to Blocks in one day. The GPUI figure is what the spike reports.
 
+## Assets
+
+- Code: `crates/toolkit-spike-gpui` on branch `cbenz/gui-toolkit-spike`, worktree
+  `/home/cbenz/orca/workspaces/transcribe-app/gui-toolkit-spike`.
+- Report with the measurement table: [`crates/toolkit-spike-gpui/REPORT.md`](../../../crates/toolkit-spike-gpui/REPORT.md).
+- Screenshot of the Blocks look: `crates/toolkit-spike-gpui/shots/blocks.png`.
+- The egui arm it is compared against: `crates/waveform-prototype`.
+
+## Remaining before the verdict
+
+Ordered by what decides it, not by cost. Cheap disqualifiers first, then the one lever that can
+still flip the answer, then the measurement and the bookkeeping.
+
+1. **Four short disqualifiers.** IME in `gpui-kit`'s `TextInput`; what AccessKit receives from a
+   hand-drawn canvas and the cost to give each line a node (`div().role(..).aria_label(..)`, or
+   `Element::a11y_synthetic_children`); a wheel event driven through `TestAppContext`; a
+   `capture_screenshot`. Each is a hole that egui does not have.
+2. **The shell, and it has to be *tryable*, not screenshotted.** A real `DockArea` with the
+   document panel, its two tabs, a tab dragged out and redocked, a split resized and the layout
+   persisted; the `Command` palette filtered with `↑↓`/`enter`; the keymap question below. This is
+   the only part where GPUI has a structural advantage, so it is the only part that can flip the
+   verdict. `egui`'s arm has a fixed `SidePanel`, not a dock: a working dock is a capability the
+   switch would buy.
+3. **Frame time on a real GPU at 1024×640**, and the author's own hands on both builds. Xvfb gives
+   lavapipe, not a measurement; `Xephyr` on the running session keeps DRI3, and the spike needs a
+   frame-time counter before that run.
+4. **Symmetry for the scene table.** `--scene-bench` in `crates/waveform-prototype`, so the
+   "scene build ms" column has two sides instead of one.
+5. **The round count and the empty API lookups**, written into `REPORT.md`: first condition of
+   the bar.
+6. **The verdict itself**, applied by the author.
+
 ## Bar to clear
 
 egui keeps the decision unless the spike shows all of:
@@ -207,6 +239,11 @@ The measurements behind the table are in
 [crates/toolkit-spike-gpui/REPORT.md](../../../crates/toolkit-spike-gpui/REPORT.md).
 
 ## Progress
+
+2026-11-25 — the author's emphasis, recorded here so the next session does not lose it: the
+**dockable panel is a requirement of the app**, not a nice-to-have, so the shell port must be
+launchable and pokeable — drag a tab, drop it, resize a split, relaunch and find the layout —
+rather than captured. A screenshot would not answer the question the shell is there to answer.
 
 2026-11-25 — the GPUI arm exists: `crates/toolkit-spike-gpui`, a throwaway crate that draws the
 ticket 08 stack in GPUI with `gpui-kit` and reports in `REPORT.md`. It covers the canvas and the
