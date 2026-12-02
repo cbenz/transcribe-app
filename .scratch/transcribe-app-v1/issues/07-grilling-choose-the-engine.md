@@ -51,3 +51,8 @@ have been less code and is declined as the seam. Recorded in
 
 Still open, and moved to ticket 18 rather than pretended: which engine is the **default**. That is
 an ear verdict, and the bench is where it gets taken.
+
+> **Amended** — the *Factor* paragraph above is reopened on its unit and its controls, not on its
+> bounds: the rate is to be readable and enterable as BPM, as a percentage and as a ratio, with a
+> tap button. [Ticket 20](20-grilling-rate-entry-and-units.md), which waits on
+> [ticket 19](19-grilling-tempo-model.md) for the tempo it divides by.

@@ -25,15 +25,21 @@ transport those engines plug into.
 - Repository artefacts are written in English; the conversation is in French.
 - Skills to consult: `grilling` + `domain-modeling` for decision tickets, `research` for
   fact tickets, `prototype` for the UI questions, `codebase-design` when the model hardens.
-- The data model must leave room for what follows v1 (tempo, chord grids, notes, tags)
-  without pretending to design it now.
+- Tempo is in scope, asked for as indispensable: detect it from the audio, let the user tap it,
+  let the user type it, and state the playback rate in BPM, in percent or as a ratio. Tickets
+  [19](issues/19-grilling-tempo-model.md) and [20](issues/20-grilling-rate-entry-and-units.md).
+- The data model must leave room for what follows v1 (chord grids, notes, tags) without
+  pretending to design it now. Tempo was on that list and has graduated into tickets 19 and 20.
 - Time-stretch target: usable down to 0.1x on solo piano without warble or smeared
   transients. The engine decides more than the UI does, which is why the engine is a user
   preference rather than a build-time choice (ADR-0005).
 - Free software only, no paid licence. GPL engines (Rubber Band) are acceptable; the
   distribution consequence belongs in the ADR that picks the engine set.
 - Facts already gathered: [Rust time-stretch engines survey](issues/01-research-rust-time-stretch-engines.md),
-  [Rust GUI toolkit survey](issues/02-research-rust-gui-toolkits.md).
+  [Rust GUI toolkit survey](issues/02-research-rust-gui-toolkits.md),
+  [`timestretch`'s method](issues/17-research-timestretch-method.md) — which already read the crate
+  but not its optional `analysis` feature (beats, tempo segments, downbeats, key, peaks); that
+  feature is summarised in [ticket 19](issues/19-grilling-tempo-model.md).
 
 ## Decisions so far
 
@@ -42,7 +48,7 @@ transport those engines plug into.
 - [Marker and structure model](issues/03-grilling-marker-and-structure-model.md): the mark is the truth and a span is an attribute of its opening mark; the structure is a business object of occurrences tiling the whole file, not a marker layer; repeats are not stored, `Form` is a derived display summary. Vocabulary in `GLOSSARY.md`, reasoning in ADR-0001 and ADR-0002.
 - [Semantic export formats and existing structure models](issues/12-research-semantic-formats-and-structure-models.md): MEI is the only format that keeps written form and execution order apart; MusicXML cannot even pair a forward repeat with its backward; Cubase's arranger chain is the closest existing model of a named, repeated structure.
 - [Objective metrics for slowdown quality](issues/11-research-objective-slowdown-metrics.md): no published scalar predicts perceived quality, so the bench reports a named vector — warble as periodic FM in cents, three transient ratios — and ranks nothing on kurtosis.
-- [Multi-line waveform view](issues/08-prototype-multi-line-waveform.md): the piece is a stack of lines at **one global time scale** (`px/s`), with part changes as the default line break and Continuous as the fallback before a structure exists; fixed bars dropped (no tempo in v1). Two zoom factors, `px/s` and `px per line`; `Fit piece` moves both, `z` fits the selection, the app opens fitted, and `ctrl+wheel` anchors the row under the pointer (no horizontal pan, so no horizontal anchor). Selection and loop are one amber range, drawn as a segment-built outline across lines, `Brackets` by default; playhead is a white triangle and line overhanging the block gap; marks are beads with a bevel. Blocks is the default look with Sorbet parts on GitHub dark/light themes; `Intro`/`Outro` neutral and `Ignored` veiled; line numbers off. The right rail is a fixed-width minimap acting as a scrollbar, not a seek surface. Prototype kept as primary source in `crates/waveform-prototype`, no code promoted.
+- [Multi-line waveform view](issues/08-prototype-multi-line-waveform.md): the piece is a stack of lines at **one global time scale** (`px/s`), with part changes as the default line break and Continuous as the fallback before a structure exists; fixed bars dropped (no tempo in v1) — **the bar half is reopened by [ticket 17](issues/17-grilling-bar-and-beat-navigation.md) and the tempo half by [ticket 19](issues/19-grilling-tempo-model.md)**. Two zoom factors, `px/s` and `px per line`; `Fit piece` moves both, `z` fits the selection, the app opens fitted, and `ctrl+wheel` anchors the row under the pointer (no horizontal pan, so no horizontal anchor). Selection and loop are one amber range, drawn as a segment-built outline across lines, `Brackets` by default; playhead is a white triangle and line overhanging the block gap; marks are beads with a bevel. Blocks is the default look with Sorbet parts on GitHub dark/light themes; `Intro`/`Outro` neutral and `Ignored` veiled; line numbers off. The right rail is a fixed-width minimap acting as a scrollbar, not a seek surface. Prototype kept as primary source in `crates/waveform-prototype`, no code promoted.
 - [Commands, shortcuts and undo/redo](issues/04-grilling-commands-shortcuts-undo.md): one command table dispatched by a single function, undo as document snapshots, and a hard line between the `Document` (the work, undoable) and the `Session` (playhead, rate, loop, selection, saved but never undone). Shortcuts live in a user settings file holding overrides only, remapped from the interface. Reasoning in ADR-0003. Internationalisation carved out to ticket 15.
 - [What `timestretch` computes and where it stands](issues/17-research-timestretch-method.md): a multi-resolution phase vocoder with an onset splitter and grain synthesis, pure Rust and MIT, whose real edge is player plumbing (`StreamSession` owns seek, loop, position, latency) but whose attack placement at 0.1x is the weakest of the three and which has no formant stage; Rubber Band's CLI is its own quality bar, and no independent measurement of it exists yet.
 - [Choose the time-stretch engine](issues/07-grilling-choose-the-engine.md): v1 ships **several engines** and the user picks one in the preferences; the set is Signalsmith Stretch and timestretch, SoundTouch dropped, Rubber Band declined for GPL but kept in the bench. App stays MIT. Factor: slider 0.1x–2x (configurable later), exact value typeable, hard bounds 0.05x–4x in the `Session`, nothing promised below 0.25x. Pitch goes through the chosen engine's own stage, never a separate engine; formants only where an engine has them. The app owns the `Player` seam, no crate type crosses it. ADR-0005 and ADR-0006. The default engine waits on ticket 18.
@@ -53,14 +59,6 @@ transport those engines plug into.
 
 ## Not yet specified
 
-- Tempo inference and re-alignment, especially gradual tempo change: the mechanism is
-  unclear. Net tempo changes anchored to a marker are the easy half.
-- Bar and beat: once a tempo and a metre are entered (4/4), a grid of bars and beats can be laid
-  against the recording and the workspace can navigate by it — step a beat, step a bar, read a
-  position as `A 3.2`, snap a mark, a chord or a loop cell to the grid. It also gives the chord
-  grid a unit better than seconds. The question is what the user must enter for that to be true
-  (tempo, metre, a tempo map per part?) and what it changes in the project file and the session;
-  it shares its fog with tempo inference above. Ticket 17 holds it, blocked by the file schema.
 - Chord grid editor, and per-chorus exceptions: the grid itself now belongs to the part (ticket 09), so what is left is how it is edited, and how one occurrence departs from its part's grid.
 - Note entry: rhythm by clicking on the waveform or the spectrum then quantising; how the
   notes are represented (a small text language vs a UI widget); what the export gives up

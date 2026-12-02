@@ -2,7 +2,7 @@
 
 Type: grilling
 Status: open
-Blocked by: 05, 10
+Blocked by: 05, 10, 19
 
 ## Question
 
@@ -22,9 +22,11 @@ workspace can offer:
 
 To settle:
 
-- What the user must supply for all of this: a tempo number, a metre, a tempo map, one tempo per
-  part? Where does the first bar start, and what happens when the tempo drifts?
-- Whether the grid is part of v1 or of what follows; the map's tempo entry shares this fog.
+- What the user must supply for all of this, on top of what
+  [ticket 19](19-grilling-tempo-model.md) leaves in the project: a metre, where the first bar
+  starts, one tempo per part or a tempo map, and what happens when the tempo drifts.
+- Whether the grid is part of v1 or of what follows. The tempo itself is no longer fog: it is
+  [ticket 19](19-grilling-tempo-model.md), which this ticket waits on.
 - What it costs in the project file and in the `Session` (the grid is a view of the work, the
   tempo is an attribute of the work: which one is undoable?).
 - Whether the bar counter replaces the timecode in the interface, or sits beside it, and what that
