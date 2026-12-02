@@ -1,7 +1,7 @@
 # Tempo: what the recording's tempo is, and how the app learns it
 
 Type: grilling
-Status: open
+Status: claimed
 Blocked by: 05
 
 ## Question
