@@ -18,7 +18,7 @@ transport those engines plug into.
   native app. The toolkit must not be chosen for mobile.
 - Bench UI: `egui`/`eframe`, and the repo is a cargo workspace: `crates/engine`,
   `crates/stretch-bench`, and `crates/app` later. The bench UI follows whatever
-  [Toolkit choice by prototype](issues/18-prototype-choose-the-gui-toolkit.md) decides for the app.
+  [Toolkit choice by prototype](issues/21-prototype-choose-the-gui-toolkit.md) decides for the app.
 - A shell ported into a prototype must be **tryable**: launch it, drag a tab, redock it, resize a
   split, relaunch and find the layout. A screenshot is not an answer about a dock.
 - Fresh code. `~/Dev/perso/transcrinote` is archived read-only: mine its *ideas*
@@ -47,7 +47,7 @@ transport those engines plug into.
 ## Decisions so far
 
 - [Rust time-stretch engines survey](issues/01-research-rust-time-stretch-engines.md): Signalsmith Stretch (MIT) is the front runner, Rubber Band (GPL) second, Sonic is speech-only, Bungee's Rust binding is archived.
-- [Rust GUI toolkit survey](issues/02-research-rust-gui-toolkits.md): egui/eframe recommended and has an official Android target; GPUI has none; Slint is the fallback if egui's look becomes the problem. **Reopened by [Toolkit choice by prototype](issues/18-prototype-choose-the-gui-toolkit.md)**: the Android ground is dropped, path stroke and gradients now exist in GPUI, the live GPUI line ships through `gpui-pre` snapshots, and `gpui-kit` covers the shell egui leaves to the app. The recommendation stands until that ticket's prototype decides.
+- [Rust GUI toolkit survey](issues/02-research-rust-gui-toolkits.md): egui/eframe recommended and has an official Android target; GPUI has none; Slint is the fallback if egui's look becomes the problem. **Reopened by [Toolkit choice by prototype](issues/21-prototype-choose-the-gui-toolkit.md)**: the Android ground is dropped, path stroke and gradients now exist in GPUI, the live GPUI line ships through `gpui-pre` snapshots, and `gpui-kit` covers the shell egui leaves to the app. The recommendation stands until that ticket's prototype decides.
 - [Marker and structure model](issues/03-grilling-marker-and-structure-model.md): the mark is the truth and a span is an attribute of its opening mark; the structure is a business object of occurrences tiling the whole file, not a marker layer; repeats are not stored, `Form` is a derived display summary. Vocabulary in `GLOSSARY.md`, reasoning in ADR-0001 and ADR-0002.
 - [Semantic export formats and existing structure models](issues/12-research-semantic-formats-and-structure-models.md): MEI is the only format that keeps written form and execution order apart; MusicXML cannot even pair a forward repeat with its backward; Cubase's arranger chain is the closest existing model of a named, repeated structure.
 - [Objective metrics for slowdown quality](issues/11-research-objective-slowdown-metrics.md): no published scalar predicts perceived quality, so the bench reports a named vector — warble as periodic FM in cents, three transient ratios — and ranks nothing on kurtosis.

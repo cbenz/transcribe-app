@@ -1,6 +1,6 @@
 # Report — the same screen in GPUI
 
-Ticket [18](../../.scratch/transcribe-app-v1/issues/18-prototype-choose-the-gui-toolkit.md), 2026-11-25.
+Ticket [21](../../.scratch/transcribe-app-v1/issues/21-prototype-choose-the-gui-toolkit.md), 2026-11-25.
 One throwaway crate, `crates/toolkit-spike-gpui`, written the way a GPUI author would write it,
 against the egui prototype in `crates/waveform-prototype`. No code is promoted; the answer to
 "which toolkit" is the author's, and this file exists so that answer can be made on evidence.
@@ -206,7 +206,7 @@ Everything that needs a GPU, a human or a bigger port:
 
 ## Verdict
 
-None here: [ticket 18](../../.scratch/transcribe-app-v1/issues/18-prototype-choose-the-gui-toolkit.md)
+None here: [ticket 21](../../.scratch/transcribe-app-v1/issues/21-prototype-choose-the-gui-toolkit.md)
 sets the bar — same screen in no more rounds, a frame time the author can feel, and the shell
 components paying for the pin — and only the author can weigh it. What this spike adds to that
 decision: the drawing model works and is not slower to build; the sharpest cost is text on a

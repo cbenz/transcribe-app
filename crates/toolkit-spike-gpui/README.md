@@ -1,6 +1,6 @@
 # toolkit-spike-gpui
 
-Throwaway code that answers [issue 18](../../.scratch/transcribe-app-v1/issues/18-prototype-choose-the-gui-toolkit.md):
+Throwaway code that answers [issue 21](../../.scratch/transcribe-app-v1/issues/21-prototype-choose-the-gui-toolkit.md):
 what the ticket 08 waveform stack looks like when it is written in GPUI with `gpui-kit`, next to
 the same screen written in egui in `crates/waveform-prototype`.
 

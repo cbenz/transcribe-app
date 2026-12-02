@@ -193,7 +193,7 @@ down why in one paragraph.
 - A report next to it: the measurement table above filled in with numbers and round counts, the
   porting cost of `app.rs` and `workspace.rs` (4,620 lines today) as a percentage of what had to
   change, and an explicit list of what the domain code did not have to care about.
-- The verdict recorded as **ADR-0005** — this decision constrains every ticket after it — and
+- The verdict recorded as **ADR-0007** — this decision constrains every ticket after it — and
   [ticket 02](02-research-rust-gui-toolkits.md) amended with a pointer, the way ADR-0004 amends
   0001.
 
@@ -264,6 +264,11 @@ panel and palette ported from `gpui-kit`, the headless-test and screenshot harne
 same scene-build measurement on the egui side. The ticket stays claimed.
 
 ## Comments
+
+2026-11-25 — renumbered from 18 to 21: main grew a second `18-prototype-audition-engines-and-pitch`
+while this ticket sat claimed on its branch, and the ADR the verdict was promised as, 0005, had
+been taken by the engine decision. The verdict becomes **ADR-0007**.
+
 
 2026-11-25 — the spike is committed on `cbenz/gui-toolkit-spike` under `crates/toolkit-spike-gpui`
 with `REPORT.md` next to the code. No verdict: the bar in the ticket is the author's to apply.
