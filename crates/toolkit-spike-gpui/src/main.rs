@@ -15,7 +15,8 @@ mod bench;
 mod canvas;
 mod palette;
 mod scroll;
-mod spike;
+mod view;
+mod workspace;
 
 #[path = "../../waveform-prototype/src/layout.rs"]
 mod layout;
@@ -24,9 +25,13 @@ mod model;
 mod peaks;
 
 #[cfg(test)]
+mod disqualifiers;
+#[cfg(test)]
+mod shell_tests;
+#[cfg(test)]
 mod shared;
 
-use gpui_kit::*;
+use gpui_kit::{AppContext as _, WindowOptions};
 
 /// `~/Music/Transcription/Erroll Garner - Like It Is.m4a`, the recording the egui prototype opens
 /// by default. Missing on another machine, the spike falls back to the synthetic signal.
@@ -73,8 +78,8 @@ fn main() {
             let mut last_renders = 0u64;
             loop {
                 std::thread::sleep(std::time::Duration::from_secs(1));
-                let now = spike::frame_count();
-                let renders = spike::render_count();
+                let now = view::frame_count();
+                let renders = view::render_count();
                 eprintln!(
                     "paints/s {} · renders/s {}",
                     now - last, renders - last_renders
@@ -94,10 +99,11 @@ fn main() {
         .with_assets(gpui_kit::assets::Assets)
         .run(move |cx| {
             gpui_kit::init(cx);
-            gpui_kit::open_window(WindowOptions::default(), cx, move |_, cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, move |window, cx| {
                 // `SPIKE_EMPTY=1` opens an empty view instead of the stack: it tells the idle cost
                 // of GPUI apart from the idle cost of this spike's own code.
-                cx.new(|cx| spike::Spike::new(peaks, cx))
+                let spike = cx.new(|cx| view::WaveformView::new(peaks, cx));
+                cx.new(|cx| workspace::Workspace::new(spike, window, cx))
             })
             .expect("failed to open the window");
         });

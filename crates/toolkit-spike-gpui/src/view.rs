@@ -21,6 +21,28 @@ use crate::palette::{rgba, ThemePreset};
 use crate::peaks::Peaks;
 use crate::scroll::{Scroll, ScrollModel};
 
+/// The commands of the screen, as GPUI wants them: a unit struct per command, dispatchable by
+/// key binding, by the command palette, by a menu item — one table, the way ticket 04 asked.
+/// Whether ticket 04's settings file survives is the question; the answer starts here, because
+/// `KeyBinding::new` takes an action value, not a name.
+actions!(
+    waveform,
+    [
+        Fit,
+        ZoomSelection,
+        Isolate,
+        TogglePlayhead,
+        NextTheme,
+        ZoomIn,
+        ZoomOut,
+        SeekBack,
+        SeekForward,
+        TogglePalette,
+        PanelRight,
+        PanelOff,
+    ]
+);
+
 /// How many frames the canvas has painted, so "idle cost" is a measured number rather than a
 /// guess: a reporter task prints the rate once a second when `SPIKE_REPORT=1`.
 static FRAMES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -39,7 +61,45 @@ pub fn frame_count() -> u64 {
     FRAMES.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-pub struct Spike {
+/// Wall time of the last frame's geometry build (prepaint) and its paint, in microseconds. Two
+/// numbers rather than one, because the comparison in the report is about where the cost sits:
+/// this spike rebuilds the whole stack into a path every frame, so the build half is the cost.
+static LAST_BUILD_US: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static LAST_PAINT_US: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static BUILD_SUM_US: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static BUILD_SAMPLES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+pub fn note_build(elapsed: std::time::Duration) {
+    let us = elapsed.as_micros() as u64;
+    LAST_BUILD_US.store(us, std::sync::atomic::Ordering::Relaxed);
+    BUILD_SUM_US.fetch_add(us, std::sync::atomic::Ordering::Relaxed);
+    BUILD_SAMPLES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn note_paint(elapsed: std::time::Duration) {
+    LAST_PAINT_US.store(
+        elapsed.as_micros() as u64,
+        std::sync::atomic::Ordering::Relaxed,
+    );
+}
+
+/// `(last build ms, last paint ms, mean build ms)`, for the footer and the report.
+pub fn frame_times() -> (f32, f32, f32) {
+    use std::sync::atomic::Ordering::Relaxed;
+    let samples = BUILD_SAMPLES.load(Relaxed).max(1) as f32;
+    (
+        LAST_BUILD_US.load(Relaxed) as f32 / 1000.0,
+        LAST_PAINT_US.load(Relaxed) as f32 / 1000.0,
+        BUILD_SUM_US.load(Relaxed) as f32 / 1000.0 / samples,
+    )
+}
+
+/// The waveform view: the ticket 08 stack, its session state and the two canvases.
+///
+/// Everything the egui prototype keeps in a `Frame` struct plus a `frame()` method lives here as
+/// an `Entity` with `Render` and listeners, which is the part of GPUI a reader has to feel to
+/// compare the two. The window around it — dock, header, footer — is `workspace.rs`.
+pub struct WaveformView {
     peaks: Rc<Peaks>,
     structure: Rc<model::Structure>,
     layers: Rc<Vec<model::Layer>>,
@@ -63,6 +123,10 @@ pub struct Spike {
     pub last_frame_ms: f32,
     /// The line-index gutter, off by default as in the ticket 08 answer.
     show_numbers: bool,
+    /// Where a drag on the canvas started, in seconds. The stack has no horizontal scroll, so a
+    /// drag across a line break spans real time on two rows rather than a rectangle: the range is
+    /// kept in time, and each line paints its own part of it.
+    selection_anchor: Option<f64>,
     /// Sorbet by default: the ticket 08 answer's palette, not the one the demo content hardcodes.
     part_palette: model::PartPalette,
     /// The app opens fitted, like the prototype.
@@ -71,7 +135,7 @@ pub struct Spike {
     empty: bool,
 }
 
-impl Spike {
+impl WaveformView {
     pub fn new(peaks: Peaks, cx: &mut Context<Self>) -> Self {
         let duration = peaks.duration;
         let structure = Rc::new(model::demo_structure(duration, 7));
@@ -102,6 +166,7 @@ impl Spike {
             _slider_subscription: None,
             last_frame_ms: 0.0,
             show_numbers: false,
+            selection_anchor: None,
             part_palette: model::PartPalette::Sorbet,
             fitted: false,
             empty: std::env::var("SPIKE_EMPTY").is_ok(),
@@ -113,10 +178,116 @@ impl Spike {
                 cx.notify();
             }
         }));
+        // The loop range is a fixture: the demo piece loops bars 12 to 34. The selection used to be
+        // one too, hardcoded so the band would show; now that a drag draws it, the view opens with
+        // none and the band is what the pointer made.
         spike.session.loop_range = Some((12.0, 34.0));
-        spike.session.selection = Some((12.0, 34.0));
         spike.restructure();
         spike
+    }
+
+    /// The vertical scroll offset, for the headless wheel test.
+    pub fn scroll_offset(&self) -> f32 {
+        self.scroll.offset
+    }
+
+    /// The line break in use, for the header button.
+    pub fn breaker(&self) -> Breaker {
+        self.breaker
+    }
+
+    /// Toggle the line break, for the header button.
+    pub fn cycle_breaker(&mut self) {
+        self.breaker = match self.breaker {
+            Breaker::Parts => Breaker::TimeGrid,
+            Breaker::TimeGrid => Breaker::Parts,
+        };
+        if let Some(bounds) = self.canvas_bounds {
+            self.rebuild_lines(f32::from(bounds.size.width));
+        }
+    }
+
+    /// Fit the piece, for the header button and the `Fit` action.
+    pub fn fit(&mut self) {
+        let (width, height) = self.viewport();
+        self.fit_piece(width, height);
+    }
+
+    /// Run the fake playhead, for the header switch.
+    pub fn set_playing(&mut self, playing: bool, cx: &mut Context<Self>) {
+        self.playing = playing;
+        self.ensure_animating(cx);
+    }
+
+    pub fn playing(&self) -> bool {
+        self.playing
+    }
+
+    pub fn line_height_slider(&self) -> Entity<SliderState> {
+        self.line_height_slider.clone()
+    }
+
+    pub fn zoom(&self) -> f32 {
+        self.zoom
+    }
+
+    pub fn line_height(&self) -> f32 {
+        self.line_height
+    }
+
+    pub fn line_count(&self) -> usize {
+        self.lines.len()
+    }
+
+    pub fn mark_count(&self) -> usize {
+        self.layers.iter().map(|layer| layer.marks.len()).sum()
+    }
+
+    pub fn part_palette_label(&self) -> &'static str {
+        self.part_palette.label()
+    }
+
+    pub fn scroll_model_label(&self) -> &'static str {
+        self.scroll.model.label()
+    }
+
+    pub fn theme_label(&self) -> &'static str {
+        self.theme.label()
+    }
+
+    pub fn playhead_timecode(&self) -> String {
+        layout::timecode(self.session.playhead)
+    }
+
+    pub fn duration_timecode(&self) -> String {
+        layout::timecode(self.structure.duration())
+    }
+
+    /// The structure, for the document panel.
+    pub fn structure(&self) -> Rc<model::Structure> {
+        self.structure.clone()
+    }
+
+    /// The mark layers, for the document panel.
+    pub fn layers(&self) -> Rc<Vec<model::Layer>> {
+        self.layers.clone()
+    }
+
+    /// The session, for the document panel's readouts.
+    pub fn session(&self) -> &Session {
+        &self.session
+    }
+
+    /// What the headless wheel test needs to tell "the event never arrived" from "there was
+    /// nothing to scroll".
+    pub fn debug_state(&self) -> (usize, f32, Option<(f32, f32)>, f32) {
+        (
+            self.lines.len(),
+            self.max_scroll(),
+            self.canvas_bounds
+                .map(|b| (f32::from(b.size.width), f32::from(b.size.height))),
+            self.line_height,
+        )
     }
 
     fn palette(&self) -> crate::palette::Palette {
@@ -193,6 +364,79 @@ impl Spike {
         (total - viewport).max(0.0)
     }
 
+    /// The time under a window position. The y axis picks the line, the x axis picks the instant
+    /// inside it — the canvas draws the stack, but the hit test is the view's, on top of the same
+    /// `lines` the paint uses.
+    ///
+    /// A line holds only as much time as it spans at the current zoom, so a pointer past its right
+    /// edge clamps to the line's end rather than running on into nothing: at fit zoom, rows are a
+    /// few seconds wide and the rest of the window width is empty. Selecting across a line break
+    /// means dragging down into the next row, which is what the stacked model asks for.
+    fn time_at(&self, position: Point<Pixels>) -> Option<f64> {
+        let bounds = self.canvas_bounds?;
+        let x = f32::from(position.x) - f32::from(bounds.origin.x);
+        let y = f32::from(position.y) - f32::from(bounds.origin.y) + self.scroll.offset;
+        if x < 0.0 {
+            return None;
+        }
+        let index = (y / self.line_height).floor().max(0.0) as usize;
+        let line = self.lines.get(index).or_else(|| self.lines.last())?;
+        Some(layout::x_to_time(x, line, self.zoom))
+    }
+
+    /// Press: the playhead goes where you clicked and a drag starts with an empty range, so a drag
+    /// that never moves is a seek and nothing else.
+    fn on_selection_down(
+        &mut self,
+        event: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if event.button != MouseButton::Left {
+            return;
+        }
+        let Some(time) = self.time_at(event.position) else {
+            return;
+        };
+        window.focus(&self.focus, cx);
+        self.selection_anchor = Some(time);
+        self.session.selection = None;
+        self.session.playhead = time;
+        cx.notify();
+    }
+
+    /// Drag: the range runs from the anchor to the pointer, either way round. Repainting on every
+    /// move is the point — this is the path that has to stay cheap while the pointer is down.
+    fn on_selection_drag(
+        &mut self,
+        event: &MouseMoveEvent,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(anchor) = self.selection_anchor else {
+            return;
+        };
+        if event.pressed_button != Some(MouseButton::Left) {
+            return;
+        }
+        let Some(time) = self.time_at(event.position) else {
+            return;
+        };
+        let (lo, hi) = (anchor.min(time), anchor.max(time));
+        // A few milliseconds is a click with a shaky hand, not a range: hide it rather than draw a
+        // sliver the brackets would overlap.
+        self.session.selection = (hi - lo > 0.002).then_some((lo, hi));
+        cx.notify();
+    }
+
+    /// Release only ends the drag. The range stays, because the next command (`z` to zoom, `i` to
+    /// isolate) reads it.
+    fn on_selection_up(&mut self, _: &MouseUpEvent, _window: &mut Window, cx: &mut Context<Self>) {
+        if self.selection_anchor.take().is_some() {
+            cx.notify();
+        }
+    }
+
     fn on_wheel(&mut self, event: &ScrollEvent, window: &mut Window, cx: &mut Context<Self>) {
         let dy: f32 = match event.delta {
             ScrollDelta::Pixels(delta) => f32::from(delta.y),
@@ -241,16 +485,10 @@ impl Spike {
             .canvas_bounds
             .map(|bounds| f32::from(bounds.size.height))
             .unwrap_or(800.0);
+        let _ = (width, height);
         match key {
-            "space" => {
-                self.playing = !self.playing;
-                self.ensure_animating(cx);
-            }
-            "f" => self.fit_piece(width, height),
-            "z" => self.zoom_to_selection(width),
             "1" => self.breaker = Breaker::TimeGrid,
             "2" => self.breaker = Breaker::Parts,
-            "t" => self.theme = self.theme.next(),
             "n" => self.show_numbers = !self.show_numbers,
             "p" => {
                 self.part_palette = match self.part_palette {
@@ -262,26 +500,78 @@ impl Spike {
                 self.restructure();
             }
             "m" => self.scroll.set_model(self.scroll.model.next()),
-            "i" => {
-                self.session.isolate = self.session.selection.or(self.session.loop_range);
-                self.rebuild_lines(width);
-            }
-            "equals" | "plus" => {
-                self.zoom *= 1.2;
-                self.rebuild_lines(width);
-            }
-            "minus" => {
-                self.zoom /= 1.2;
-                self.rebuild_lines(width);
-            }
-            "left" => self.session.playhead = (self.session.playhead - 1.0).max(0.0),
-            "right" => {
-                self.session.playhead =
-                    (self.session.playhead + 1.0).min(self.structure.duration())
-            }
             _ => {}
         }
         cx.notify();
+    }
+
+    // The commands themselves, one method per `Action`. The palette and the keymap below both
+    // land here, which is the whole point of the exercise.
+
+    fn act_fit(&mut self, _: &Fit, _: &mut Window, cx: &mut Context<Self>) {
+        let (width, height) = self.viewport();
+        self.fit_piece(width, height);
+        cx.notify();
+    }
+
+    fn act_zoom_selection(&mut self, _: &ZoomSelection, _: &mut Window, cx: &mut Context<Self>) {
+        let (width, _) = self.viewport();
+        self.zoom_to_selection(width);
+        cx.notify();
+    }
+
+    fn act_isolate(&mut self, _: &Isolate, _: &mut Window, cx: &mut Context<Self>) {
+        let (width, _) = self.viewport();
+        self.session.isolate = self.session.selection.or(self.session.loop_range);
+        self.rebuild_lines(width);
+        cx.notify();
+    }
+
+    fn act_toggle_playhead(&mut self, _: &TogglePlayhead, _: &mut Window, cx: &mut Context<Self>) {
+        self.playing = !self.playing;
+        self.ensure_animating(cx);
+        cx.notify();
+    }
+
+    fn act_next_theme(&mut self, _: &NextTheme, _: &mut Window, cx: &mut Context<Self>) {
+        self.theme = self.theme.next();
+        cx.notify();
+    }
+
+    fn act_zoom_in(&mut self, _: &ZoomIn, _: &mut Window, cx: &mut Context<Self>) {
+        let (width, _) = self.viewport();
+        self.zoom *= 1.2;
+        self.rebuild_lines(width);
+        cx.notify();
+    }
+
+    fn act_zoom_out(&mut self, _: &ZoomOut, _: &mut Window, cx: &mut Context<Self>) {
+        let (width, _) = self.viewport();
+        self.zoom /= 1.2;
+        self.rebuild_lines(width);
+        cx.notify();
+    }
+
+    fn act_seek_back(&mut self, _: &SeekBack, _: &mut Window, cx: &mut Context<Self>) {
+        self.session.playhead = (self.session.playhead - 1.0).max(0.0);
+        cx.notify();
+    }
+
+    fn act_seek_forward(&mut self, _: &SeekForward, _: &mut Window, cx: &mut Context<Self>) {
+        self.session.playhead =
+            (self.session.playhead + 1.0).min(self.structure.duration());
+        cx.notify();
+    }
+
+    fn viewport(&self) -> (f32, f32) {
+        (
+            self.canvas_bounds
+                .map(|bounds| f32::from(bounds.size.width))
+                .unwrap_or(1400.0),
+            self.canvas_bounds
+                .map(|bounds| f32::from(bounds.size.height))
+                .unwrap_or(800.0),
+        )
     }
 
     /// One timer does both jobs — a gliding wheel and a running playhead — and stops as soon as
@@ -320,7 +610,7 @@ impl Spike {
     }
 }
 
-impl Render for Spike {
+impl Render for WaveformView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         RENDERS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         if self.empty {
@@ -333,7 +623,8 @@ impl Render for Spike {
             move |bounds, _window, cx| {
                 let width = f32::from(bounds.size.width);
                 let height = f32::from(bounds.size.height);
-                main_entity.update(cx, |this, _| {
+                let started = std::time::Instant::now();
+                let scene = main_entity.update(cx, |this, _| {
                     this.canvas_bounds = Some(bounds);
                     if !this.fitted {
                         this.fitted = true;
@@ -343,11 +634,15 @@ impl Render for Spike {
                     this.scroll.clamp(this.max_scroll());
                     let state = this.snapshot();
                     canvas::build(&state, bounds.origin, width, height)
-                })
+                });
+                note_build(started.elapsed());
+                scene
             },
             |_bounds, scene, window, cx| {
                 note_frame();
-                canvas::paint(&scene, window, cx)
+                let started = std::time::Instant::now();
+                canvas::paint(&scene, window, cx);
+                note_paint(started.elapsed());
             },
         )
         .size_full();
@@ -395,142 +690,41 @@ impl Render for Spike {
         }
         div()
             .flex()
-            .flex_col()
+            .flex_row()
             .size_full()
             .bg(cx.theme().colors.background)
             .text_color(cx.theme().colors.foreground)
             .track_focus(&self.focus)
+            .key_context("waveform")
             .on_key_down(cx.listener(Self::on_key))
             .on_scroll(cx.listener(Self::on_wheel))
-            .child(self.header(cx))
+            .on_action(cx.listener(Self::act_fit))
+            .on_action(cx.listener(Self::act_zoom_selection))
+            .on_action(cx.listener(Self::act_isolate))
+            .on_action(cx.listener(Self::act_toggle_playhead))
+            .on_action(cx.listener(Self::act_next_theme))
+            .on_action(cx.listener(Self::act_zoom_in))
+            .on_action(cx.listener(Self::act_zoom_out))
+            .on_action(cx.listener(Self::act_seek_back))
+            .on_action(cx.listener(Self::act_seek_forward))
             .child(
                 div()
-                    .flex()
-                    .flex_row()
                     .flex_1()
+                    .relative()
                     .overflow_hidden()
-                    .child(div().flex_1().relative().overflow_hidden().child(main_canvas))
-                    .child(
-                        div()
-                            .w(px(MINIMAP_WIDTH))
-                            .flex_none()
-                            .relative()
-                            .overflow_hidden()
-                            .child(minimap_canvas),
-                    ),
-            )
-            .child(self.footer(cx))
-            .into_any_element()
-    }
-}
-
-impl Spike {
-    fn header(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        // The chrome follows the kit's theme, not the canvas palette: the document has its own
-        // colours (Blocks is deliberately a black or white surface) and the shell is the app's.
-        let theme = cx.theme();
-        let muted = theme.colors.muted_foreground;
-        div()
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap_3()
-            .px_3()
-            .py_2()
-            .flex_none()
-            .bg(theme.colors.background)
-            .border_b_1()
-            .border_color(theme.colors.border)
-            .text_color(theme.colors.foreground)
-            .text_size(px(12.0))
-            .child(
-                Button::new("breaker")
-                    .small()
-                    .label(format!("Line break: {}", self.breaker.label()))
-                    .on_click(cx.listener(|this, _, _window, cx| {
-                        this.breaker = match this.breaker {
-                            Breaker::Parts => Breaker::TimeGrid,
-                            Breaker::TimeGrid => Breaker::Parts,
-                        };
-                        if let Some(bounds) = this.canvas_bounds {
-                            this.rebuild_lines(f32::from(bounds.size.width));
-                        }
-                        cx.notify();
-                    })),
-            )
-            .child(
-                Button::new("fit")
-                    .small()
-                    .label("Fit piece")
-                    .on_click(cx.listener(|this, _, _window, cx| {
-                        if let Some(bounds) = this.canvas_bounds {
-                            this.fit_piece(
-                                f32::from(bounds.size.width),
-                                f32::from(bounds.size.height),
-                            );
-                        }
-                        cx.notify();
-                    })),
-            )
-            .child(
-                Switch::new("play")
-                    .small()
-                    .checked(self.playing)
-                    .label("Playhead")
-                    .on_change(cx.listener(|this, checked, _window, cx| {
-                        this.playing = *checked;
-                        this.ensure_animating(cx);
-                        cx.notify();
-                    })),
+                    .on_mouse_down(MouseButton::Left, cx.listener(Self::on_selection_down))
+                    .on_mouse_move(cx.listener(Self::on_selection_drag))
+                    .on_mouse_up(MouseButton::Left, cx.listener(Self::on_selection_up))
+                    .child(main_canvas),
             )
             .child(
                 div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap_2()
-                    .w(px(220.0))
-                    .child(
-                        div().text_color(muted).child("Line height"),
-                    )
-                    .child(Slider::new(&self.line_height_slider)),
+                    .w(px(MINIMAP_WIDTH))
+                    .flex_none()
+                    .relative()
+                    .overflow_hidden()
+                    .child(minimap_canvas),
             )
-            .child(div().text_color(muted).child(format!(
-                "zoom {:.0} px/s · {} lines · {} marks",
-                self.zoom,
-                self.lines.len(),
-                self.layers.iter().map(|layer| layer.marks.len()).sum::<usize>()
-            )))
-            .child(div().text_color(muted).child(format!(
-                "{} · scroll {} · {} · playhead {}",
-                self.part_palette.label(),
-                self.scroll.model.label(),
-                self.theme.label(),
-                layout::timecode(self.session.playhead)
-            )))
-    }
-
-    fn footer(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let muted = cx.theme().colors.muted_foreground;
-        div()
-            .flex()
-            .flex_row()
-            .gap_3()
-            .px_3()
-            .py_1()
-            .flex_none()
-            .text_size(px(10.5))
-            .text_color(muted)
-            .child(layout::timecode(self.structure.duration()))
-            .child(format!(
-                "{} lines at {:.0} px · {} marks on {} layers",
-                self.lines.len(),
-                self.line_height,
-                self.layers
-                    .iter()
-                    .map(|layer| layer.marks.len())
-                    .sum::<usize>(),
-                self.layers.len()
-            ))
+            .into_any_element()
     }
 }
