@@ -13,7 +13,14 @@ cargo run --release -p waveform-prototype                    # Erroll Garner –
 cargo run --release -p waveform-prototype -- song.mp3        # mp3, ogg/vorbis, flac, m4a/aac, wav, aiff
 cargo run --release -p waveform-prototype -- --synthetic     # six minutes of fake signal
 cargo run --release -p waveform-prototype -- --info song.ogg # duration and rate, no window
+cargo run --release -p waveform-prototype -- --scene-bench   # geometry timing, no window
 ```
+
+`--scene-bench` is the egui side of the toolkit comparison in
+[ticket 21](../../.scratch/transcribe-app-v1/issues/21-prototype-choose-the-gui-toolkit.md): it
+times one headless `egui` pass at the five zoom/line-height pairs the GPUI spike measures, and
+prints the shape count next to it. The numbers are in that spike's `REPORT.md`, with the caveat
+that the two timings do not cover the same operation.
 
 Inside the window, **Open audio…** loads a file through a dialog. Opus files are the one thing
 symphonia 0.6 cannot decode: an `.opus` file fails with "unsupported audio codec". That is a gap
