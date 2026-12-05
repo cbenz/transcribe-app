@@ -22,14 +22,54 @@ against the egui prototype in `crates/waveform-prototype`. No code is promoted; 
 | `alt+wheel` line height | yes | yes (plus a slider) |
 | Fit piece, zoom to range, isolate, seek, theme | yes | fit, zoom to range, seek, theme |
 | Wash and Ribbon looks, the paint matrix | yes | no, Blocks only |
-| Document panel, command palette, chord row | yes | no |
-| Mark editing, undo, selection by drag | yes | no |
-| Help overlay, scripted screenshots, headless input tests | yes | no |
+| Document panel: split, resize, two tabs | yes, a fixed `SidePanel` with hand-drawn tabs | **yes, a real dock**: drag a tab out, redock it, resize the split, relaunch and find the layout — `DockArea` + `DockSkin` |
+| Command palette: filter, `↑↓`, `enter` | yes, ~150 lines in `workspace.rs` | **yes**: `gpui-kit` `Command` + `CommandState`, wired in 20 lines |
+| Chord row | yes | no |
+| Selection by drag, click to seek | yes, `response.drag_started_by` + `locate` | **yes**: `on_mouse_down`/`move`/`up` + the view's own hit test over `lines`; band drawn per row, brackets at real boundaries only |
+| Mark dragging, edge dragging, undo steps | yes | no |
+| Mark editing | yes | no |
+| Help overlay | yes | no |
+| Headless input tests | yes, `egui::Context::run_ui` | **yes**: `TestAppContext` + `test-support`: wheel, IME, AccessKit, screenshot, drag-to-select, dock round-trip |
+| Screenshots | yes, PPM, needs Xvfb | **yes**: `capture_screenshot` offscreen, no Xvfb, PNG |
 
-So the spike answers the drawing-and-wheel question, which is what this app is. It does not
-answer the shell question, and it has not been used by a human for an hour the way the egui
-prototype has. Code: **1,309 lines** against **4,620** for the egui UI (`app.rs` +
-`app/workspace.rs`), for the subset above.
+The selection drag was the first thing the spike left out and the most informative to add back:
+`canvas.rs` already knew how to paint the band, but nothing set `session.selection`, so the band
+was a hardcoded 12..34 s fixture. Porting it cost ~70 lines and one already-shared helper
+(`layout::x_to_time`), and it exercised the part of GPUI a retained painter would have hidden: a
+drag is "state changes, `notify`, repaint from scratch", and the hit test is the view's own,
+against the same `lines` the paint uses. Two of its rough edges are worth recording — the stacked
+model clamps a pointer past a line's right edge to the line's end (a row holds what it spans), and
+a `MouseDown` handler needs `window.focus(&handle, cx)`, not `window.focus(&handle)`.
+
+So the spike answers the drawing-and-wheel question and the shell question. What it still lacks is a
+human hour on it, which is the author's half. Code: **2,912 lines** (`src/`, less the copied `model.rs`; the two files included from the
+prototype do not count) against **4,687** for the egui side (`app.rs` + `app/*.rs`, tests
+included), for the subset above — and the 700 lines the shell added are the ones that bought a dock, a palette and a
+keymap file.
+
+## What the Coding Guides change for the real app
+
+GPUI Kit ships its rules as agent skills (`npx skills add longbridge/gpui-kit -g`, installed at user
+level like the rest of the author's skills; see the repo `AGENTS.md`). The spike was written before they were
+read, so this is the honest delta between what it does and what the guides ask — the list to carry
+into the real code, not a defect list for throwaway code.
+
+1. **Theme tokens before literals.** `palette.rs` hand-rolls four palettes in hex and `canvas.rs`
+   hardcodes `BLOCK_RADIUS`, `GAP`, `INSET`. Chrome must come from `cx.theme()`; the part colours
+   are domain data and stay in the model, which the guides allow.
+2. **Feature crates, not files.** One crate with `view.rs` / `workspace.rs` / `canvas.rs` classifies
+   files by implementation role. The guides want a capability per crate (`workspace`, `waveform`,
+   `structure`, `marks`) with the app shell composing them.
+3. **Layout work out of `prepaint`.** The spike fits the piece and rebuilds the stack inside the
+   canvas's prepaint closure, because that is the only place the width is known. In the real app
+   that is an explicit measure step owned by the view, not a mutation hidden in a render callback.
+4. **Handler names.** `act_fit`, `act_zoom_selection` follow a prefix the guides do not have; they
+   ask for `on_<intent>` or the intent itself (`fit_piece`, `zoom_to_selection`).
+5. **Accessibility per screen.** AccessKit was proved on a single element. The guides want every
+   interactive surface reached through the tree, re-read after each state change.
+6. **Tests by layer.** Geometry and state transitions belong in pure tests (`layout.rs` already has
+   them), then `VisualTestContext` for focus, keyboard and pointer contracts — the spike jumps to
+   `TestAppContext` and a screenshot.
 
 ## Measurements
 
@@ -69,8 +109,32 @@ of path building. The paint cost fell by three orders of magnitude and the build
 that is the right trade for scrolling, and it is also the finding — **the per-frame rebuild is the
 cost, not the toolkit**. A real app caches the stack and translates it.
 
-There is no equivalent number for egui: the prototype has no instrumentation, and adding it means
-editing the arm that is supposed to stay untouched. That is a gap in this report, not a result.
+The egui side now has the same measurement, added as `--scene-bench` in
+`crates/waveform-prototype` (`cargo run --release -p waveform-prototype -- --scene-bench`). It times
+one headless `egui::Context::run_ui` pass at the same five zoom/line-height pairs, on the same piece,
+and counts the shapes that pass produced:
+
+| px/s | line height | lines | shapes | frame ms |
+|---|---|---|---|---|
+| 240 | 64 | 42 | 27,174 | 1.60 |
+| 900 | 64 | 139 | 29,269 | 1.76 |
+| 900 | 28 | 139 | 59,575 | 3.57 |
+| 4,000 | 64 | 614 | 29,262 | 1.91 |
+| 20,000 | 64 | 1,540 | 29,262 | 1.73 |
+
+(Run on an idle machine, the same piece and screen as the GPUI table. On a loaded one the same
+command reported up to 3.9–9.7 ms, which is why both tables are quoted as a range and neither as a
+ranking.)
+
+**Read the two tables with one caveat.** They do not time the same operation: the GPUI figure is
+`canvas::build` (geometry into primitives) and the egui one is layout + shape building +
+tessellation, which is everything egui does on the CPU before the GPU sees a frame. Both are read
+against 16 ms, and on that reading neither toolkit is the problem — the work is 1.5–3.6 ms on the
+GPUI side and 1.6–3.6 ms on the egui side, for the same picture. What differs by three orders of
+magnitude is the number of things handed to the rasteriser: 30–83 primitives for GPUI (one filled
+`Path` for the whole stack) against ~29,000 egui shapes. That is why the egui number barely moves
+with the line count and the GPUI build time does: egui's cost is per-shape bookkeeping on a stack
+that rebuilds every frame, GPUI's is path building. A real app caches both.
 
 ## What the first build of this spike got wrong
 
@@ -172,42 +236,112 @@ ships it. The egui column is what `crates/waveform-prototype` actually does, not
 | Top bar and variables row | ootb containers, custom layout | **ootb**: `gpui-kit` `Button`, `Switch`, `Slider` |
 | Sliders for zoom and line height | ootb `Slider`, restyled by hand for the light theme | **ootb**: `gpui-kit` `Slider`, themed, + `Entity`/`Subscription` wiring |
 | Theme: System / GitHub / Catppuccin with a palette per theme | custom `Visuals` per theme | `gpui-kit` has `Theme`/`ThemeColor`; the spike still uses a hand-rolled palette |
-| Command palette | custom, ~150 lines in `workspace.rs` | **ootb candidate**: `gpui-kit` `Command` (not wired in the spike) |
-| Document panel: split, resize, two tabs | ootb `SidePanel`, tabs custom | **ootb candidate**: `gpui-kit` `Dock` + `Tab` (not wired) |
+| Command palette | custom, ~150 lines in `workspace.rs` | **ootb**: `gpui-kit` `Command` + `CommandState`, ~20 lines |
+| Document panel: split, resize, two tabs | ootb `SidePanel`, tabs custom | **ootb**: `gpui-kit` `DockArea` + `DockSkin`, drag/redock/persist, ~40 lines + the panel trait |
 | Structure view: parts as buttons, chords, notes | custom over ootb buttons/labels | custom over kit `Button` |
 | Marks list: layers, chips, `shown`/`only` | custom over ootb toggles | custom over kit `Switch` |
 | Mark label text input, IME | ootb `TextEdit` | **ootb**: `gpui-kit` `TextInput` (IME unverified) |
 | Native menu bar | none; drawn menus or the palette | GPUI app menu; the kit's menu components for the window |
 | File dialog | ootb `rfd` | GPUI's own `prompt_for_paths`; unverified here |
-| Shortcuts: one command table, overrides file, remap from the UI | custom table + custom settings file | GPUI `Action` + `Keymap` JSON close to [ticket 04](../../.scratch/transcribe-app-v1/issues/04-grilling-commands-shortcuts-undo.md); unverified here |
+| Shortcuts: one command table, overrides file, remap from the UI | custom table + custom settings file | GPUI `Action` + a keymap JSON read through `KeyBinding::load`, plus a name→action table; **verified end to end** (see the shell section) |
 | Tooltips, help overlay, status readout | ootb tooltip + custom overlay | kit tooltip + custom overlay |
-| Headless tests driving real input | `egui::Context::run_ui`, no dependency | `TestAppContext`/`VisualTestAppContext` exist; unverified here |
-| Screenshots for the paint matrix | `--shots`, PPM, needs Xvfb | `HeadlessAppContext::capture_screenshot` / visual test context; unverified here |
+| Headless tests driving real input | `egui::Context::run_ui`, no dependency | **ootb**: `TestAppContext` + `gpui-kit`'s `test` module behind `test-support`; four tests pass in 1.9 s |
+| Screenshots for the paint matrix | `--shots`, PPM, needs Xvfb | **ootb**: `HeadlessAppContext::capture_screenshot`, PNG, no Xvfb, no window |
 
-Counted honestly: the kit turns five of the shell components from `custom` into `ootb` — top bar
-controls, sliders, palette, panel with tabs, text input — and one canvas component (band text)
-goes the other way.
+Counted honestly: the kit turns **seven** of the shell components from `custom` into `ootb` — top
+bar controls, sliders, palette, panel with tabs, text input, headless tests, screenshots — and one
+canvas component (band text) goes the other way.
+
+## The four disqualifiers, answered by tests
+
+Ticket 21 lists four things egui does not have to be cleared before anything else. All four are
+`#[gpui_kit::test]` cases in `src/disqualifiers.rs`; `cargo test -p toolkit-spike-gpui` runs them
+in 1.9 s including the eleven tests the shared domain already had.
+
+| Disqualifier | Verdict | What it cost |
+|---|---|---|
+| A wheel event driven headlessly | **no hole.** `window.dispatch_event(ScrollEvent{..}.to_platform_input(), cx)` inside `cx.update_window`, after one `render_frame` so the stack is laid out. 24 `ctrl+wheel` notches zoom 16 → 290 px/s, then a plain wheel moves the offset. No GPU, no window, no extra dependency beyond `test-support`. | ~15 lines of test, and the knowledge that the stack is built in `prepaint` so a frame must run first. |
+| A screenshot without a window on screen | **no hole, and better than egui.** `HeadlessAppContext::with_platform(.., platform::current_headless_renderer)` + `capture_screenshot` returns an `RgbaImage` from a window that was never shown: `shots/headless-1024x640.png`, 2048×1280 device pixels at scale factor 2. No Xvfb, no PPM, no external tool. | ~15 lines. The egui arm needs `--shots` under Xvfb. |
+| IME in `gpui-kit`'s `TextInput` | **no hole for composition.** `TestInput::new(ElementInputHandler::new(bounds, input_state), window)` then `compose_text(None, "にほ", Some(0..2), cx)` writes the preedit and `"日本"` commits it; the value observed through `InputState::value` is correct at both steps. What this does **not** prove is the OS candidate window and focus routing to a native IME — gpui-kit's own testing guide says the same, and that check needs a real desktop session. | ~25 lines, and one caveat that stays in the "unmeasured" list. |
+| AccessKit on a hand-drawn canvas | **no hole, and a fix is cheap.** A bare `canvas` contributes nothing to the tree. One `div().role(Role::Image).aria_label(..)` is found by `window.find_by_label`; the test asserts both directions. Giving each line its own node means one such `div` per line (a layout node), or `Element::a11y_synthetic_children` for a node without layout. | ~30 lines in the panel, no per-frame cost. |
+
+Two findings fell out of this, and both are in the report's favour:
+
+- the four short disqualifiers cost **one afternoon of test writing**, not a rewrite;
+- `gpui-kit`'s test surface (`TestWindowExt`, `TestInput`, `TestQueryExt`, `TestSupportExt`) is
+  shipped and documented, with a `TESTING.md` that says exactly what a test does not prove.
+
+The one snag worth recording, because it ate an hour and is not the toolkit's fault: `use
+gpui_kit::*` at the crate root puts GPUI's `#[test]` attribute in scope, so the expansion of
+`#[gpui_kit::test]` re-invokes itself and the compiler reports a *recursion limit* rather than an
+ambiguity. Importing `gpui_kit` items by name fixes it.
+
+## The shell: a dock, a palette and a keymap file
+
+`src/workspace.rs`. What came off the shelf:
+
+| The screen | Where it comes from | Lines in the spike |
+|---|---|---|
+| Dock area, split, drag-to-redock, tab groups, persisted layout | `gpui_kit::component::dock`: `DockSkin::dock_area` + `DockArea::add_panel` + `dump`/`load` | ~40 |
+| The document panel, as two tabs | one `DocPanel` implementing `gpui_base::dock::Panel` + `gpui_component::dock::Panel`, registered twice | ~30 of trait, ~60 of view |
+| The palette, with filtering, `↑↓`, `enter`, `esc` | `gpui-kit` `Command` + `CommandState` (`init` binds the four keys itself) | ~20 |
+| Commands | GPUI `actions!` + `.on_action(..)`, twelve unit structs | ~70 (handlers) |
+| Shortcuts from a file | `.spike/keymap.json`, `KeyBinding::load` + a name→action match | ~40 |
+| Layout persistence | `DockAreaState` is `Serialize`, so `serde_json` to `.spike/dock.json` | ~25 |
+
+**It is tryable, not screenshotted.** Verified under `Xvfb` with `xdotool`, on the debug build —
+that is GPUI's **X11** backend, chosen because it drives a throwaway display without touching the
+session, and it tells us nothing about the Wayland path the app would ship on. The claims that
+matter are therefore also asserted headlessly, in `src/shell_tests.rs`: `dump` → JSON → `load` →
+`dump` reproduces the layout, with all three panels rebuilt from their names through the registry,
+and no display server of any kind. Steps 1–5 below are the interactive pass:
+
+1. launch: `Waveform` in the centre, `Structure` and `Marks` tabbed in the right dock
+   (`shots/shell-dock-1440x900.png`);
+2. drag the `Structure` tab from the right dock into the centre: it becomes a second tab next to
+   `Waveform`, the right dock keeps `Marks`, and `dock.json` is rewritten with the panel in
+   `center` and the split size resolved to pixels (`shots/shell-dragged-tab.png`);
+3. relaunch: `dock layout: restored from crates/toolkit-spike-gpui/.spike/dock.json`, same
+   arrangement;
+4. `Commands` opens the palette, `↑↓`/`enter`/`esc` work, and typing filters
+   (`shots/shell-palette.png`);
+5. `t` — a binding read from the keymap **file** — switches the theme, which proves the file reaches
+   `KeyBinding::load` and dispatches the `Action`.
+
+That last point is the answer to the ticket's question about ticket 04. **The settings file
+survives in shape and changes in content.** The overrides file is still a file, still hand-editable,
+still user-owned — but `KeyBinding::load` takes a `Box<dyn Action>`, so a JSON file naming
+`spike::Fit` needs something on this side to turn that name into an action. GPUI's own keymap
+loader does it against its action registry; a spike with twelve commands writes a `match`. Ticket
+04's one command table does not disappear, it becomes the action enum plus that table. The win is
+that the palette, the menu items and the keymap now all dispatch the *same* `Action`, which ticket
+04 wanted and egui made the app build by hand.
 
 ## What is still unmeasured
 
-Everything that needs a GPU, a human or a bigger port:
+Explanations of what the four disqualifier tests do *not* prove, then what needs a GPU or a human:
 
-1. Frame time with a real GPU, at 1024×640 and 20 lines, while scrolling and while the playhead
-   runs. The software-Vulkan numbers above cannot stand in.
-2. The debug-profile spin: is it the scene build, the present path, or the X11 loop? A release
+1. **Frame time with a real GPU**, at 1024×640 and 20 lines, while scrolling and while the playhead
+   runs. The software-Vulkan numbers above cannot stand in. The spike now carries the counter this
+   needs: the footer shows the last frame's geometry build, its paint, and the mean build time.
+2. **The OS input method**, as opposed to composition: `TestInput` drives
+   `replace_and_mark_text_in_range` directly, so a real `fcitx`/`ibus` session with the candidate
+   window is still untested. Same for the native file dialog and the app menu.
+3. **The debug-profile spin**: is it the scene build, the present path, or the X11 loop? A release
    build does not show it, so it may never matter.
-3. IME and text input in the palette and in a mark label.
-4. AccessKit: what a screen reader gets from the stack, and what it would cost to give each line a
-   role and a name.
-5. The panel, the palette and the keymap ported from `gpui-kit`, which is the half that would
-   justify the pre-1.0 pin.
-6. Headless tests and screenshots: `TestAppContext` and `capture_screenshot` are unverified here.
-7. The same scene-build measurement on the egui side.
+4. **A screen reader listening**: the tree carries a role and a name now, but no AT-SPI client has
+   read it, and the per-line nodes the component inventory assumes are not built.
+5. **A human on both builds for an hour.** The dock, the palette and the keymap are tryable and
+   verified by driving them, but the author's own hands are the measurement ticket 21 asks for.
 
 ## Verdict
 
-None here: [ticket 21](../../.scratch/transcribe-app-v1/issues/21-prototype-choose-the-gui-toolkit.md)
-sets the bar — same screen in no more rounds, a frame time the author can feel, and the shell
-components paying for the pin — and only the author can weigh it. What this spike adds to that
-decision: the drawing model works and is not slower to build; the sharpest cost is text on a
-canvas; the sharpest gain is the shell the kit already ships.
+The author's, and given: **gpui-kit**, recorded as ADR-0007. What this spike contributed to it: the
+drawing model works and is not slower to build; the sharpest cost is text on a canvas; the sharpest
+gain is the shell the kit already ships — a real dock, a palette and a keymap file in ~700 lines,
+against 4,687 for the egui UI it would replace.
+
+The first thing the real code needs is the guides themselves: `npx skills add longbridge/gpui-kit -g`,
+named in the repo `AGENTS.md` with the crate version they must match, so no one starts a screen
+without them. The delta between those guides and this spike is listed above, in
+"What the Coding Guides change for the real app".

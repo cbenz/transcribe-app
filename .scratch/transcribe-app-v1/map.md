@@ -17,8 +17,9 @@ transport those engines plug into.
 - Target: desktop, Rust. Android is out of the toolkit question: if it ever matters, it gets a
   native app. The toolkit must not be chosen for mobile.
 - Bench UI: `egui`/`eframe`, and the repo is a cargo workspace: `crates/engine`,
-  `crates/stretch-bench`, and `crates/app` later. The bench UI follows whatever
-  [Toolkit choice by prototype](issues/21-prototype-choose-the-gui-toolkit.md) decides for the app.
+  `crates/stretch-bench`, and `crates/app` later. The bench keeps egui because it already runs;
+  the app is gpui-kit ([Toolkit choice by prototype](issues/21-prototype-choose-the-gui-toolkit.md),
+  ADR-0007).
 - A shell ported into a prototype must be **tryable**: launch it, drag a tab, redock it, resize a
   split, relaunch and find the layout. A screenshot is not an answer about a dock.
 - Fresh code. `~/Dev/perso/transcrinote` is archived read-only: mine its *ideas*
@@ -47,7 +48,7 @@ transport those engines plug into.
 ## Decisions so far
 
 - [Rust time-stretch engines survey](issues/01-research-rust-time-stretch-engines.md): Signalsmith Stretch (MIT) is the front runner, Rubber Band (GPL) second, Sonic is speech-only, Bungee's Rust binding is archived.
-- [Rust GUI toolkit survey](issues/02-research-rust-gui-toolkits.md): egui/eframe recommended and has an official Android target; GPUI has none; Slint is the fallback if egui's look becomes the problem. **Reopened by [Toolkit choice by prototype](issues/21-prototype-choose-the-gui-toolkit.md)**: the Android ground is dropped, path stroke and gradients now exist in GPUI, the live GPUI line ships through `gpui-pre` snapshots, and `gpui-kit` covers the shell egui leaves to the app. The recommendation stands until that ticket's prototype decides.
+- [Rust GUI toolkit survey](issues/02-research-rust-gui-toolkits.md): egui/eframe recommended and has an official Android target; GPUI has none; Slint is the fallback if egui's look becomes the problem. **Reopened and overruled by [Toolkit choice by prototype](issues/21-prototype-choose-the-gui-toolkit.md)**: the Android ground was dropped, path stroke and gradients now exist in GPUI, the live GPUI line ships through `gpui-pre` snapshots, and `gpui-kit` covers the shell egui leaves to the app.
 - [Marker and structure model](issues/03-grilling-marker-and-structure-model.md): the mark is the truth and a span is an attribute of its opening mark; the structure is a business object of occurrences tiling the whole file, not a marker layer; repeats are not stored, `Form` is a derived display summary. Vocabulary in `GLOSSARY.md`, reasoning in ADR-0001 and ADR-0002.
 - [Semantic export formats and existing structure models](issues/12-research-semantic-formats-and-structure-models.md): MEI is the only format that keeps written form and execution order apart; MusicXML cannot even pair a forward repeat with its backward; Cubase's arranger chain is the closest existing model of a named, repeated structure.
 - [Objective metrics for slowdown quality](issues/11-research-objective-slowdown-metrics.md): no published scalar predicts perceived quality, so the bench reports a named vector — warble as periodic FM in cents, three transient ratios — and ranks nothing on kurtosis.
@@ -58,6 +59,8 @@ transport those engines plug into.
 - [Project file schema](issues/05-grilling-project-file-schema.md): one pretty-printed JSON file, `<audio stem>.transcribe`, with three blocks — `document` (undoable), `session` (never undone), `media` (a relative path, an absolute path, a size and a BLAKE3 hash). The structure is stored factored: a `Group` carries the pattern's part slots with no timecode, a `Group occurrence` carries the times of one pass, and a pass that matches no pattern stands alone with `group: null` — so a group occurrence cannot contradict its group. Nothing derived is written: no repeat count, no `form`, no peaks (content-addressed cache in `$XDG_CACHE_HOME`), no `next_id` (recomputed as `max + 1`). Ids are `u64`, one namespace, never reused in a session. Pitch correction is stored in cents beside the session's transposition. Reasoning in ADR-0004, which amends 0001 and overrules the polarity research 12 recommended.
 
 - [Workspace layout](issues/09-prototype-workspace-layout.md): one canvas and one view (the ticket 08 stack; a mono-line view was built and dropped, so v1 never pans horizontally and time always wraps into lines); tracks are rows inside each line — chords at the top of the part's card, marks as labelled beads on the waveform, no lane per layer, no spectrum row, part colours mutable to one neutral; the document is a resizable **Panel**, never a mode, with two views (structure by part, lists of marks) and the palette as the command surface. Mark and structure editing in the panel is ticket 16. Vocabulary in `GLOSSARY.md` (`Panel`), primary source in `crates/waveform-prototype`.
+
+- [Toolkit choice by prototype](issues/21-prototype-choose-the-gui-toolkit.md): the app is built on **gpui-kit** (GPUI + `gpui-base` + `gpui-component`), reasoning in ADR-0007. The shell is shipped rather than written — dock, palette and keymap file in ~700 lines against 4,687 for the egui arm; the drawing model holds (30–83 primitives a frame, 1.5–3.6 ms of geometry build); the four disqualifiers from ticket 02 became green tests, joined by drag-to-select and the dock's layout round-trip. Both prototypes stay as references, no code promoted. Taken without a real-GPU frame time and without the author's hour on both builds. Follow-ups: the shortcuts file now contradicts ADR-0003 ([ticket 22](issues/22-grilling-shortcuts-file.md)), and the kit version `crates/app` starts on (0.11 here, guides tracking 0.12) belongs to the ticket that creates it.
 
 ## Not yet specified
 
@@ -80,9 +83,6 @@ transport those engines plug into.
   offers to set its shortcut, replacing the copy-the-id-then-filter-in-settings detour. The
   `command_button` helper already records each command's rect, which is the prerequisite; the
   mode itself is out of v1.
-- The shortcuts file if GPUI wins: `Action` + keymap JSON may replace the settings file holding
-  overrides only, which [Commands, shortcuts and undo/redo](issues/04-grilling-commands-shortcuts-undo.md)
-  settled and ADR-0003 records. Not specifiable until the toolkit is decided.
 - Chorded and double-tap bindings (`Shift Shift`), the latter possibly as a modifier for
   navigating between `Mark`s. Out of v1; the binding schema would have to grow a modifier
   state machine.

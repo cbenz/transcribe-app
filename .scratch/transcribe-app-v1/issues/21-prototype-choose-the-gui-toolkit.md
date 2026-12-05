@@ -1,7 +1,7 @@
 # Choose the GUI toolkit by prototype
 
 Type: prototype
-Status: claimed
+Status: resolved
 Blocked by: —
 
 ## Question
@@ -143,13 +143,22 @@ act on, not a ranking.
 - Code: `crates/toolkit-spike-gpui` on branch `cbenz/gui-toolkit-spike`, worktree
   `/home/cbenz/orca/workspaces/transcribe-app/gui-toolkit-spike`.
 - Report with the measurement table: [`crates/toolkit-spike-gpui/REPORT.md`](../../../crates/toolkit-spike-gpui/REPORT.md).
-- Screenshot of the Blocks look: `crates/toolkit-spike-gpui/shots/blocks.png`.
+- Screenshot of the Blocks look: `crates/toolkit-spike-gpui/shots/blocks.png`, and the shell:
+  `shell-dock-1440x900.png`, `shell-dragged-tab.png`, `shell-palette.png` next to it, plus
+  `headless-1024x640.png` written by the screenshot test.
+- The four disqualifiers as tests: `crates/toolkit-spike-gpui/src/disqualifiers.rs`.
 - The egui arm it is compared against: `crates/waveform-prototype`.
 
 ## Remaining before the verdict
 
 Ordered by what decides it, not by cost. Cheap disqualifiers first, then the one lever that can
 still flip the answer, then the measurement and the bookkeeping.
+
+*2026-12-02 — items 1 and 2 are done: the four disqualifiers are tests that pass, the dock, the
+palette and the keymap are ported and were driven under Xvfb with `xdotool` (drag a tab, redock it,
+relaunch, find the layout). Item 4 is done too (`--scene-bench` in `crates/waveform-prototype`) and
+the frame-time counter item 3 needs is in the spike's footer. What is left is the GPU run, the
+author's hands, and the round count below.*
 
 1. **Four short disqualifiers.** IME in `gpui-kit`'s `TextInput`; what AccessKit receives from a
    hand-drawn canvas and the cost to give each line a node (`div().role(..).aria_label(..)`, or
@@ -167,7 +176,7 @@ still flip the answer, then the measurement and the bookkeeping.
 4. **Symmetry for the scene table.** `--scene-bench` in `crates/waveform-prototype`, so the
    "scene build ms" column has two sides instead of one.
 5. **The round count and the empty API lookups**, written into `REPORT.md`: first condition of
-   the bar.
+   the bar. Not written yet; the session log is in this ticket's Comments.
 6. **The verdict itself**, applied by the author.
 
 ## Bar to clear
@@ -205,7 +214,8 @@ or its ecosystem ships it. Where the prototype answered, the egui cell cites wha
 
 | Component | egui | GPUI + gpui-kit |
 |---|---|---|
-| Waveform stack: line breaking, ragged rows, vertical scroll | custom (`app.rs`), scroll offset and the three inertia models hand-rolled over raw `MouseWheel` | custom (`spike.rs`), same models over `on_scroll`, lines rebuilt in `prepaint` because the canvas width is only known there |
+| Waveform stack: line breaking, ragged rows, vertical scroll | custom (`app.rs`), scroll offset and the three inertia models hand-rolled over raw `MouseWheel` | custom (`view.rs`), same models over `on_scroll`, lines rebuilt in `prepaint` because the canvas width is only known there |
+| Selection by drag | custom, `response.drag_started_by` + `locate` | custom, `on_mouse_down`/`move`/`up` + the view's own hit test over `lines`; headless test drags it, a headless shot shows the band |
 | Waveform silhouette | custom, `Mesh` two columns per pixel | custom, `paint_quad` per column; counts ~40k primitives per frame |
 | Part blocks, bands, labels | custom, `Painter` + `Text` | blocks custom (`paint_quad`); **labels are not a paint primitive**: `text_system().shape_line` + `TextRun` + `paint`, ~20 lines |
 | Marks: beads, casing, labels | custom | custom |
@@ -263,7 +273,34 @@ Still open before the verdict: frame time on a real GPU, IME, AccessKit on a han
 panel and palette ported from `gpui-kit`, the headless-test and screenshot harnesses, and the
 same scene-build measurement on the egui side. The ticket stays claimed.
 
+## Answer
+
+**The app is built on gpui-kit** — GPUI, plus `gpui-base` and `gpui-component`. Recorded in
+[ADR-0007](../../../docs/adr/0007-the-app-is-built-on-gpui-kit.md). The evidence is
+[`crates/toolkit-spike-gpui/REPORT.md`](../../../crates/toolkit-spike-gpui/REPORT.md), and both
+prototypes stay in the repo as references.
+
+What carried it: the shell is shipped rather than written (dock, palette, keymap file in ~700
+lines against 4,687 for the egui arm), the drawing model holds (30–83 primitives per frame,
+1.5–3.6 ms of geometry build), and the four disqualifiers from ticket 02 are now green tests —
+wheel, IME, headless screenshot, AccessKit — joined by drag-to-select and the dock's layout
+round-trip.
+
+What the verdict was taken without, and therefore what ADR-0007 records as unmeasured: frame time
+on a real GPU under the author's Wayland session, and the author's own hour on both builds.
+
+What it leaves open: the shortcuts file contradicts ADR-0003 once the file holds every binding —
+[new ticket 22](22-grilling-shortcuts-file.md); and the kit version `crates/app` starts on (this
+spike is 0.11, the guides on `main` track 0.12) belongs to the ticket that creates the crate.
+
 ## Comments
+- **2026-12-03** — Verdict given by the author: **gpui-kit**. Before any real screen, install the
+  harness the kit ships: `npx skills add longbridge/gpui-kit -g` (the Coding Guides and the Design
+  Guides, installed globally like the author's other skills), named in the repo `AGENTS.md` with the
+  crate version they must match, so a newcomer meets it before writing UI. `REPORT.md` gained the delta
+  between those guides and the spike: tokens before literals, feature crates over role-named
+  files, layout out of `prepaint`, handler naming, per-screen accessibility, tests by layer.
+
 
 2026-11-25 — renumbered from 18 to 21: main grew a second `18-prototype-audition-engines-and-pitch`
 while this ticket sat claimed on its branch, and the ADR the verdict was promised as, 0005, had
@@ -282,3 +319,37 @@ default recording is the prototype's own, the palette cycles with `p`, the chrom
 1.3–3.4 ms of build), with `Peaks::range` per column instead of an aliasing point sample. The
 measurement table in `REPORT.md` is updated; the finding stands that the per-frame rebuild, not
 the toolkit, is what a real app has to cache.
+
+2026-12-02 — the four disqualifiers and the shell, both closed. `src/disqualifiers.rs` answers each
+one with a test rather than a claim (wheel through `dispatch_event`, `capture_screenshot` offscreen,
+`TestInput::compose_text`, `role`+`aria_label` on a canvas), and `src/workspace.rs` ports the shell:
+a real `DockArea` with `Structure`/`Marks` tabbed beside the `Waveform` centre, the layout dumped to
+`.spike/dock.json`, `gpui-kit`'s `Command` palette, and twelve `Action`s bound
+from `.spike/keymap.json`. Driven under Xvfb with `xdotool`: the `Structure` tab was
+dragged out of the right dock into the centre, the JSON followed, and a relaunch restored it;
+`t`, read from the keymap file, switched the theme. Screenshots in `crates/toolkit-spike-gpui/shots`.
+
+Caveat recorded, because it matters for the verdict: that run exercised GPUI's **X11** backend
+under `Xvfb`, not Wayland. The layout claim is now also a headless test (`src/shell_tests.rs`:
+dump → JSON → load → dump reproduces the layout, no display server), and the spike's README
+carries the Wayland recipe for the GPU run (`swaymsg` + `grim` to capture, `SPIKE_REPORT=1` for
+the frame counter). The real frame time must come from a session, not from Xvfb's lavapipe.
+
+What that answers about ticket 04: the settings file survives as a file, but `KeyBinding::load`
+takes a `Box<dyn Action>`, so a JSON of names needs a name→action table on this side. One command
+table does not disappear; it becomes the action enum. The gain is that palette, menu and keymap
+dispatch the same `Action`.
+
+Also done: `--scene-bench` in `crates/waveform-prototype`, so the scene table has two sides
+(1.5–2.8 ms per headless egui pass, ~29k shapes, against 1.3–3.4 ms of GPUI geometry build at 30–83
+primitives; the report says why those are not the same operation), and the frame-time counter the
+GPU run needs, printed in the spike's footer.
+
+Rounds to the shell, for the "agent fit" bar: about forty tool calls, two compile-error rounds and
+one wrong turn — a `use gpui_kit::*` at the crate root makes `#[gpui_kit::test]` expand into itself
+and the compiler reports a recursion limit instead of an ambiguity. Empty API lookups: none against
+the crate; the docs.rs guide on custom drawing still does not mention text, which the earlier
+session recorded.
+
+Still open: the real-GPU frame time at 1024×640, the author's hands on both builds, the OS-IME
+check, a screen reader actually listening, and the verdict as ADR-0007.
