@@ -3382,6 +3382,73 @@ impl Prototype {
     }
 }
 
+/// `--scene-bench`: the egui side of the toolkit comparison, so the "scene build" row of the
+/// report has two sides instead of one. Times one headless egui pass at the five zoom/line-height
+/// pairs the GPUI spike measures, and reports the shape count next to it.
+///
+/// The unit differs from the GPUI number on purpose and the report says so: GPUI's
+/// `canvas::build` is geometry only, while this is layout + shape building + tessellation, which
+/// is everything egui does on the CPU before the GPU sees a frame. Both are read against 16 ms.
+pub fn scene_bench(peaks: crate::peaks::Peaks) {
+    use std::time::Instant;
+
+    let mut app = Prototype::new(peaks);
+    app.opened = true;
+    app.show_help = false;
+    app.breaker = Breaker::Parts;
+    app.look = Look::Blocks;
+    let ctx = egui::Context::default();
+    let screen = Rect::from_min_size(Pos2::ZERO, vec2(1440.0, 900.0));
+
+    println!("scene build, 1440 x 900 screen, one headless egui pass");
+    println!(
+        "{:>10} {:>8} {:>8} {:>10} {:>10}",
+        "px/s", "line px", "lines", "shapes", "frame ms"
+    );
+
+    for (zoom, line_height) in [
+        (240.0_f32, 64.0_f32),
+        (900.0, 64.0),
+        (900.0, 28.0),
+        (4000.0, 64.0),
+        (20_000.0, 64.0),
+    ] {
+        app.zoom = zoom;
+        app.line_height = line_height;
+        app.scroll = 0.0;
+        app.scroll_shown = 0.0;
+        app.session.playhead = app.structure.duration() * 0.4;
+
+        let input = || egui::RawInput {
+            screen_rect: Some(screen),
+            ..Default::default()
+        };
+
+        // Two warm-up passes: the first frame fits the piece, the second settles the layout.
+        for _ in 0..2 {
+            let mut out = ctx.run_ui(input(), |ui| app.frame(ui));
+            out.textures_delta.clear();
+        }
+
+        let iterations = 100;
+        let mut total = 0.0;
+        let mut shapes = 0;
+        for _ in 0..iterations {
+            let start = Instant::now();
+            let mut out = ctx.run_ui(input(), |ui| app.frame(ui));
+            total += start.elapsed().as_secs_f64() * 1000.0;
+            shapes = out.shapes.len();
+            out.textures_delta.clear();
+        }
+
+        println!(
+            "{zoom:>10.0} {line_height:>8.0} {:>8} {shapes:>10} {:>10.3}",
+            app.lines_at(app.zoom).len(),
+            total / iterations as f64
+        );
+    }
+}
+
 /// Black text on a light part colour, white on a dark one.
 fn contrasting_text(colour: Color32) -> Color32 {
     let luminance = 0.299 * f32::from(colour.r())

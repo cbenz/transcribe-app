@@ -24,6 +24,7 @@ fn main() -> Result<()> {
     let mut shots: Option<PathBuf> = None;
     let mut use_default_file = true;
     let mut info = false;
+    let mut scene_bench = false;
     let mut duration = 360.0;
 
     let mut args = std::env::args().skip(1);
@@ -43,6 +44,7 @@ fn main() -> Result<()> {
             }
             "--synthetic" => use_default_file = false,
             "--info" => info = true,
+            "--scene-bench" => scene_bench = true,
             "--help" | "-h" => {
                 println!(
                     "waveform-prototype [AUDIO] [--shots DIR] [--duration SECS] [--synthetic] [--info]\n\
@@ -51,7 +53,8 @@ fn main() -> Result<()> {
                      --shots     write scripted screenshots (PPM) into DIR and exit\n\
                      --duration  length of the synthetic fallback, in seconds (default 360)\n\
                      --synthetic never touch the audio files, always use the synthetic signal\n\
-                     --info      load the audio, print its duration, and exit"
+                     --info      load the audio, print its duration, and exit\n\
+                     --scene-bench  time a headless frame at five zoom levels and exit"
                 );
                 return Ok(());
             }
@@ -68,6 +71,10 @@ fn main() -> Result<()> {
                 print_info(&peaks);
                 return Ok(());
             }
+            if scene_bench {
+                app::scene_bench(peaks);
+                return Ok(());
+            }
             return run(app::Prototype::new(peaks), shots);
         }
     };
@@ -78,6 +85,10 @@ fn main() -> Result<()> {
     if info {
         println!("{}", path.display());
         print_info(&peaks);
+        return Ok(());
+    }
+    if scene_bench {
+        app::scene_bench(peaks);
         return Ok(());
     }
     run(app::Prototype::new(peaks), shots)
