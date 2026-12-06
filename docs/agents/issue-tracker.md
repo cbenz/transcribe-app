@@ -53,6 +53,5 @@ Used by `/wayfinder`. The **map** is a single issue with **child** issues as tic
 
 Before the switch, issues lived as markdown files under `.scratch/transcribe-app-v1/`: one
 `map.md` and 25 tickets, each with a `Type:` and a `Blocked by:` line. They were imported into
-GitHub Issues. `.scratch/` is frozen history — don't file new issues there, and don't read it as
-the current tracker. The research notes under `.scratch/transcribe-app-v1/research/` are still
-documents, and stay in the repo as files.
+GitHub Issues and the directory is gone — git history keeps it. The research notes that lived
+beside them are now files under `docs/research/`: they are documents, not issues.
