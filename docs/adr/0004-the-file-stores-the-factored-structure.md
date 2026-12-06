@@ -23,6 +23,13 @@ or a standalone occurrence, and editing a slot touches every pass that uses it, 
 user meant to differ. Per-pass tempo drift is stored, never derived from a scale factor: it is
 the recording's fact, not the pattern's.
 
+> **Amended by [ADR-0008](0008-musical-time-is-derived-from-the-structure.md).** The sentence above
+> no longer holds: nothing stores a tempo, per pass or otherwise. A part carries its bar count and
+> its meter, its occurrence carries the timecode where it starts, and the tempo of that pass is the
+> division of the two — which is what "the recording's fact" always meant. The rest of this ADR
+> stands: the factored structure, the group occurrences, and the refusal to write derived facts are
+> what make the tempo derivable in the first place.
+
 ## Considered options
 
 - **Flat part occurrences plus a group label.** Cheapest, and cannot clone: nothing links the
