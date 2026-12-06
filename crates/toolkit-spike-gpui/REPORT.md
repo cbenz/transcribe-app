@@ -1,6 +1,6 @@
 # Report — the same screen in GPUI
 
-Ticket [21](../../.scratch/transcribe-app-v1/issues/21-prototype-choose-the-gui-toolkit.md), 2026-11-25.
+Ticket [#14](https://github.com/cbenz/transcribe-app/issues/14), 2026-11-25.
 One throwaway crate, `crates/toolkit-spike-gpui`, written the way a GPUI author would write it,
 against the egui prototype in `crates/waveform-prototype`. No code is promoted; the answer to
 "which toolkit" is the author's, and this file exists so that answer can be made on evidence.

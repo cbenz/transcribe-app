@@ -1,8 +1,8 @@
 # waveform-prototype
 
-Throwaway code that answers [issue 08](../../.scratch/transcribe-app-v1/issues/08-prototype-multi-line-waveform.md)
+Throwaway code that answers [issue #7](https://github.com/cbenz/transcribe-app/issues/7)
 — what the multi-line waveform looks like, and how it behaves on a piece of music — and, since
-[issue 09](../../.scratch/transcribe-app-v1/issues/09-prototype-workspace-layout.md), how the
+[issue #8](https://github.com/cbenz/transcribe-app/issues/8), how the
 workspace is arranged around it. It is not the player, and nothing here is meant to survive into
 `crates/app`.
 
@@ -17,7 +17,7 @@ cargo run --release -p waveform-prototype -- --scene-bench   # geometry timing, 
 ```
 
 `--scene-bench` is the egui side of the toolkit comparison in
-[ticket 21](../../.scratch/transcribe-app-v1/issues/21-prototype-choose-the-gui-toolkit.md): it
+[ticket #14](https://github.com/cbenz/transcribe-app/issues/14): it
 times one headless `egui` pass at the five zoom/line-height pairs the GPUI spike measures, and
 prints the shape count next to it. The numbers are in that spike's `REPORT.md`, with the caveat
 that the two timings do not cover the same operation.
