@@ -4,7 +4,7 @@
 
 ### Issue tracker
 
-Issues live as markdown files under `.scratch/<feature>/`. See `docs/agents/issue-tracker.md`.
+Issues live in GitHub Issues (`cbenz/transcribe-app`), driven by the `gh` CLI. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
