@@ -22,7 +22,8 @@ _Avoid_: range, region, segment
 
 **Part**:
 A named portion of the piece, "Intro", "A", "B", the vocabulary a chord grid uses. A part
-carries a colour, a type and tags; renaming it renames every occurrence at once.
+carries a colour, a type, tags, a meter and a bar count; renaming it renames every occurrence at
+once.
 _Avoid_: section, structure, block
 
 **Variation**:
@@ -53,6 +54,43 @@ _Avoid_: form, arrangement, segmentation, file structure
 The sequence of part names a passage reads as — A A B A, A A B, a twelve-bar — derived for
 display and for export, never stored.
 _Avoid_: structure, chart
+
+### Musical time
+
+**Bar**:
+One measure of a part, running from one bar line to the next. Bars are counted, never placed one by
+one: a part says how many it holds.
+_Avoid_: measure (in prose it is fine; as a name, use bar)
+
+**Beat**:
+The pulse inside a bar. Beats per bar belong to the part, as its meter.
+_Avoid_: pulse, count, tick
+
+**Meter**:
+How many beats a bar holds, such as 4/4 or 3/4. A part carries its meter beside its bar count.
+_Avoid_: time signature, tempo
+
+**Tempo**:
+The speed a passage is played at, as a number of beats per minute. It is never entered or stored:
+it is what the bar count and the measured duration of a part occurrence say, so it belongs to the
+performance rather than to the pattern.
+_Avoid_: speed, BPM as a field
+
+**Grid**:
+The comb of bars and beats drawn over a part occurrence by dividing its duration into its bar
+count. A part without a bar count has no grid, and its notes are placed by timecode alone.
+_Avoid_: ruler, mesh, timeline
+
+**Pickup**:
+The lead-in of a part: the instant, earlier than the part's start, where the notes that announce it
+begin. It changes no boundary and joins no grid — a pickup is the tail of the previous bar, and
+playback can start with it or without it.
+_Avoid_: anacrusis, up-beat, lead-in, pre-roll
+
+**Tempo hint**:
+The piece's tempo as the user already knows it, before any part has been measured. It proposes and
+informs, and wherever a part exists the derived tempo speaks instead.
+_Avoid_: reference tempo, master tempo, global tempo
 
 **Ignored**:
 The type of a part that does not count for analysis or practice, such as applause, a
