@@ -29,9 +29,16 @@ transport those engines plug into.
 - Repository artefacts are written in English; the conversation is in French.
 - Skills to consult: `grilling` + `domain-modeling` for decision tickets, `research` for
   fact tickets, `prototype` for the UI questions, `codebase-design` when the model hardens.
-- Tempo is in scope, asked for as indispensable: detect it from the audio, let the user tap it,
-  let the user type it, and state the playback rate in BPM, in percent or as a ratio. Tickets
-  [19](issues/19-grilling-tempo-model.md) and [20](issues/20-grilling-rate-entry-and-units.md).
+- Tempo is in scope, asked for as indispensable, but not as a stored number: the transcriber marks
+  where each part starts and how many bars it holds, and **the tempo is derived from the
+  boundaries** (ADR-0008). Automatic detection is narrowed to counting the bars between two given
+  boundaries, on explicit command. The playback rate is stated in BPM, in percent or as a ratio.
+  Tickets [19](issues/19-grilling-tempo-model.md) and
+  [20](issues/20-grilling-rate-entry-and-units.md).
+- Standing requirement, whatever the tempo model lands on: **play from a mark starts exactly at
+  that mark's timecode**, sample-exact, no rounding and no pre-roll. Audipo rounds and the error
+  is audible. The workflow that uses it is
+  [structure entry](issues/24-grilling-structure-entry.md).
 - The data model must leave room for what follows v1 (chord grids, notes, tags) without
   pretending to design it now. Tempo was on that list and has graduated into tickets 19 and 20.
 - Time-stretch target: usable down to 0.1x on solo piano without warble or smeared
@@ -61,6 +68,8 @@ transport those engines plug into.
 - [Workspace layout](issues/09-prototype-workspace-layout.md): one canvas and one view (the ticket 08 stack; a mono-line view was built and dropped, so v1 never pans horizontally and time always wraps into lines); tracks are rows inside each line — chords at the top of the part's card, marks as labelled beads on the waveform, no lane per layer, no spectrum row, part colours mutable to one neutral; the document is a resizable **Panel**, never a mode, with two views (structure by part, lists of marks) and the palette as the command surface. Mark and structure editing in the panel is ticket 16. Vocabulary in `GLOSSARY.md` (`Panel`), primary source in `crates/waveform-prototype`.
 
 - [Toolkit choice by prototype](issues/21-prototype-choose-the-gui-toolkit.md): the app is built on **gpui-kit** (GPUI + `gpui-base` + `gpui-component`), reasoning in ADR-0007. The shell is shipped rather than written — dock, palette and keymap file in ~700 lines against 4,687 for the egui arm; the drawing model holds (30–83 primitives a frame, 1.5–3.6 ms of geometry build); the four disqualifiers from ticket 02 became green tests, joined by drag-to-select and the dock's layout round-trip. Both prototypes stay as references, no code promoted. Taken without a real-GPU frame time and without the author's hour on both builds. Follow-ups: the shortcuts file now contradicts ADR-0003 ([ticket 22](issues/22-grilling-shortcuts-file.md)), and the kit version `crates/app` starts on (0.11 here, guides tracking 0.12) belongs to the ticket that creates it.
+
+- [Tempo: what the recording's tempo is, and how the app learns it](issues/19-grilling-tempo-model.md): **musical time is derived from the structure**, nothing stores a tempo (ADR-0008, amending ADR-0004). A `Part` carries its `meter` and `bar_count`, a `Part occurrence` its start timecode, and the tempo of that pass is the division of the two — so a part played slower the third time reads as slower for free, the comb closes by construction, and no error accumulates across parts. A part without a bar count has **no grid** (rubato: notes by timecode). Typing or tapping a tempo rewrites the *next* pass's start; changing the bar count moves no boundary; a placed marker is never pushed along. The **pickup** is an optional mark attached to a part occurrence, earlier than its start, moving no boundary and joining no grid — playback starts with or without it, and `pickup_beats` was rejected for making the user count beats while looking at an attack. A **tempo hint** on the document proposes and displays only; wherever a part exists the derived tempo wins. Detection survives narrowed to "how many bars between these boundaries", on explicit command (a toolbar tool on a selection, a `Detect` per part in the structure panel), behind our own `TempoDetector` trait in `crates/engine` over `timestretch-analysis`; no `.tsa`, no FNV-1a, the cache stays ours and BLAKE3-keyed. The tap is a metronome's: median of the last 8 intervals, cold after 2 s, 20–300 BPM. Vocabulary in `GLOSSARY.md` (`Bar`, `Beat`, `Meter`, `Tempo`, `Grid`, `Pickup`, `Tempo hint`). Structure entry is [ticket 24](issues/24-grilling-structure-entry.md).
 
 ## Not yet specified
 
