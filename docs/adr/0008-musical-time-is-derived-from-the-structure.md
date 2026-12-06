@@ -2,7 +2,7 @@
 
 A transcriber does not know a recording's tempo before marking it. What they know is where a
 section starts — the first beat of its first bar — and how many bars it lasts: "A, 8 bars". [Ticket
-19](../../.scratch/transcribe-app-v1/issues/19-grilling-tempo-model.md) started from the opposite
+19](https://github.com/cbenz/transcribe-app/issues/21) started from the opposite
 assumption, a tempo map of segments each carrying a BPM, and arrived here after watching the actual
 gesture in Audipo: markers at part starts, a bar count typed once per part, a zoom on the rising
 front of the first note, and no tempo anywhere in the user's hands.
