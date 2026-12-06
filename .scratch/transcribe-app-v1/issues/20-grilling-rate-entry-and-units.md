@@ -48,4 +48,16 @@ To settle:
 Out of this comes an amendment to [ADR-0005](../../../docs/adr/0005-the-player-ships-more-than-one-engine.md)
 or a new ADR, and the rate half of [the scope ticket](10-grilling-v1-scope-and-screens.md).
 
+## What ticket 19 settled, before this one starts
+
+- The **rate** is the stored truth, in the `Session`. The **target tempo** is a notation of it,
+  available only where the part covering the playhead has a grid: there, typing a target tempo
+  writes `rate = target / source`. Where it has none, there is no source tempo to divide, so the
+  interface falls back to the rate alone. This answers the "pair of tempos" half of the precision
+  question: the file keeps one rate.
+- No tempo is stored anywhere (ADR-0008), so a typed BPM can never be written as a tempo field —
+  it either writes the rate (this ticket) or moves a part boundary (ticket 19).
+- The tap is already specified for the tempo side (median of the last 8 intervals, 2 s cold,
+  20–300 BPM). If the rate also offers a tap, it reuses that one rather than growing a second.
+
 ## Comments

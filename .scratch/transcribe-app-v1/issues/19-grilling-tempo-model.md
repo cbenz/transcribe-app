@@ -1,7 +1,7 @@
 # Tempo: what the recording's tempo is, and how the app learns it
 
 Type: grilling
-Status: claimed
+Status: resolved
 Blocked by: 05
 
 ## Question
@@ -64,3 +64,78 @@ and 3 — a bpm display is meaningless without a source tempo behind it. The wor
 — tempo against rate, source against target — go into `GLOSSARY.md`.
 
 ## Comments
+
+## Answer
+
+The ticket opened with a tempo map of segments and closed without any tempo at all. Driving it
+was Audipo: the transcriber marks the start of each part by ear and types how many bars it
+lasts. Those two facts are enough. Reasoning in [ADR-0008](../../../docs/adr/0008-musical-time-is-derived-from-the-structure.md).
+
+**Musical time is derived from the structure.** A `Part` carries `meter` and `bar_count`; a `Part
+occurrence` carries its start timecode; the tempo of that pass is `bar_count × beats_per_bar /
+duration`. Nothing stores a tempo, so nothing can contradict the boundaries. The bars are evenly
+spaced between a part's start and the next part's start, so the comb closes by construction and
+no error accumulates across parts. A `Variation` may override bar count and meter, which is what
+makes it a variation rather than a new part.
+
+**A part may be without a grid.** No bar count, no comb, no bars: notes sit at their timecodes.
+That is how a rubato passage is represented — not with a tempo segment that models a slowing, but
+by saying there is no grid. Fine rubato will want anchored beat markers some day; that is exactly
+the segment map this ticket removed, so it waits.
+
+**Editing.** Typing or tapping a tempo for a pass rewrites the start of the *next* pass so that
+`bar_count` bars fit; changing the bar count moves no boundary and re-derives the tempo. Boundaries
+already placed are never pushed along: the pass that gains time takes it from its immediate
+neighbour, whose bar count stands and whose tempo is therefore recalculated.
+
+**The pickup is a mark, not a boundary.** A part occurrence may carry a `pickup` timecode, earlier
+than its start, from which the part is heard — the melodic lead-in at the tail of the previous
+part. It moves no boundary and joins no grid, because a pickup *is* the tail of the previous bar.
+Two playback commands: from the start, or with the pickup. Rejected: `pickup_beats`, an integer of
+beats to subtract from the first bar — it asks the user to think in beats at the moment they are
+looking at an attack, and an extra click costs less than that arithmetic. The first pickup of the
+piece, before any part starts, has no part to hang from and belongs to the leading silence
+(`Intro`, or no part at all).
+
+**A tempo hint is a hint.** The `Document` may carry the piece's tempo as the user knows it. It
+proposes the next marker's position when a part has no bar count yet, and fills the tempo readout
+where no part covers the playhead. Wherever a part exists, the derived tempo wins. The "tempo of
+the piece" shown in the interface is the average of the derived tempos, not the hint.
+
+**Input.** The tap is a metronome's: median of the last 8 intervals rather than a mean (one fumbled
+tap moves the mean, not the median), a run reset after 2 s of silence, phase taken from the first
+tap, bounds 20–300 BPM, and the interval spread shown as a stability witness. It writes the tempo,
+which means it moves a boundary as above.
+
+**No stored provenance.** A detected value is discardable; a value the user defined is the truth
+and detection never overwrites it. Nothing records whether a number was typed, tapped or detected,
+so nothing in the file grows a `source` field — the same rule as "nothing derived is written".
+
+**Detection survives, narrowed.** Blind beat tracking is out: marking is needed anyway, and the
+tempo falls out of it. What remains is the question the transcriber actually asks — *how many bars
+between these two boundaries?* — which is far easier to answer reliably. Two entries: a global tool
+in the toolbar, run on a significant selection (or skipping the intro by itself), and a `Detect`
+next to the tempo field in the structure panel, which proposes a bar count for a part already
+marked, the metric coming from the part. Its worst failure is one bar too many or too few — the
+octave error a tracker makes, visible on the comb and corrected by editing one integer.
+
+**The seam.** `timestretch-analysis` (not `timestretch` with its `analysis` feature) sits behind
+our own `TempoDetector` trait in `crates/engine`, returning our own `TempoProposal`; one
+implementation in v1, no crate type crossing, as ADR-0006 requires. Its `BeatGrid` already
+expresses "no tempo detected" (`beats` empty, `bpm == 0.0`) and carries `confidence` with
+`is_confident()` / `is_usable()`, and `TempoCandidate { bpm, salience }` ranks the metrical
+alternatives — which is what a double/halve correction should lean on when it is offered.
+
+**No `.tsa`.** Its own container, `TSAF` magic, consolidates what we cache anyway (pre-analysis
+artifact plus waveform peaks) and binds it by FNV-1a over the mono analysis signal; our project
+file already binds the media by BLAKE3 over the file bytes, and the two never interoperate. The
+cache stays ours, under `$XDG_CACHE_HOME`, content-addressed like the media. BLAKE3 over FNV-1a
+for the reason that decided it: 256-bit and collision-resistant by design, non-cryptographic
+64-bit for the other.
+
+Deferred, out of this ticket: per-note timecodes and the exact audio/MIDI synchronisation they
+exist for ([note entry](../map.md)); beat markers inside a bar; the pitch interfaces (transposition
+in semitones, fifths, octaves) which belong to tickets 07 and 20.
+
+Vocabulary in `GLOSSARY.md` (`Bar`, `Beat`, `Meter`, `Tempo`, `Grid`, `Pickup`, `Tempo hint`);
+ADR-0008 records the model, ADR-0004 is amended where it said per-pass tempo drift is stored.
