@@ -43,8 +43,8 @@ no error accumulates from one part to the next.
   incoming section while occupying the tail of the previous one. It moves no boundary and does not
   join the bar mesh — the bar before the part start is the previous part's last bar, which is what a
   pickup is. Playback offers both starts: with the pickup, without it.
-- **A `Variation` may override the bar count and the meter**, and that is what makes it a variation
-  of the pattern rather than a new part.
+- **A `Part variant` may override the bar count and the meter**, and that is what makes it a
+  variant of the pattern rather than a new part.
 - **A tempo hint is a hint.** The `Document` may carry the piece's tempo as the user knows it,
   before any part is measured. It proposes the position of the next marker and is displayed where no
   part covers the playhead. Wherever a part exists, the derived tempo wins; nothing reads the hint

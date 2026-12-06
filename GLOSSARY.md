@@ -26,10 +26,11 @@ carries a colour, a type, tags, a meter and a bar count; renaming it renames eve
 once.
 _Avoid_: section, structure, block
 
-**Variation**:
+**Part variant**:
 A part that departs from another one while sharing most of it, written `A'`. It keeps a link
-to the part it varies.
-_Avoid_: variant, version, copy
+to the part it varies, and carries a bar count and a meter of its own. Not a *variation*: that
+word names a classical form, theme and variations, not an offshoot of a pattern.
+_Avoid_: variation, variant, version, copy
 
 **Group**:
 A reusable sequence of parts: the pattern a group occurrence replays. It carries no timecode.
