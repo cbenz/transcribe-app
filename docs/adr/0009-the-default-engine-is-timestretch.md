@@ -27,9 +27,12 @@ off by default. It came second by ear on every excerpt, and second place does no
 GPL-2.0-or-later obligation on the whole binary while the first place is MIT.
 
 **Formant preservation is engaged where an engine has a stage, not exposed as a preference.**
-Of the shipped engines only Signalsmith has one; the ear preferred it held, on every transposition
-tried. A preference would apply to one engine out of two, and its effect — clearer attacks on a
-downward shift — is a better default than a switch.
+Of the shipped engines only Signalsmith has one. The setting is not worth a switch because the ear
+finds its effect on piano **very fine** — a little brighter or duller, nothing more — which the
+measurement bears out: holding the envelope moves the average-spectrum centroid by 100 to 380 Hz
+depending on the shift, a spectral tilt, not a change of identity. Formants are what makes a voice
+a voice; a piano's envelope is broad enough that shifting it is nearly a no-op. The decision
+therefore costs nothing either way, and the ear preferred the engine with no formant stage at all.
 
 ## What the verdict corrected
 

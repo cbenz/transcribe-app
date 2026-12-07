@@ -18,7 +18,7 @@ belongs to the author. What follows is what the named vector and the CPU/latency
 with the artefacts each number is supposed to name. The verdict was taken on 2026-12-06 with
 file-based listening sets ([#13](https://github.com/cbenz/transcribe-app/issues/13)) and is
 recorded in [the ear verdict](#ear-verdict-2026-12-06) below; where the two disagree, the ear wins
-and [ADR-0009](docs/adr/0009-the-default-engine-is-timestretch.md) carries the decision.
+and [ADR-0009](../../docs/adr/0009-the-default-engine-is-timestretch.md) carries the decision.
 
 ## What compiles and runs
 
@@ -168,16 +168,22 @@ reacting to.
 
 **Pitch.** timestretch alone — it has no formant stage — is very good and among the clearest at
 every transposition. Rubber Band with formants held is very good too. Signalsmith with formants
-held is better than without, and still behind both. The author hears formant preservation as
-keeping the **attacks** clearer rather than the timbre more faithful, which is consistent with a
-downward shift dulling the hammer's high-frequency energy unless the envelope is held.
+held is better than without, and still behind both. On the formant toggle itself the verdict is
+weaker than the first pass suggested: **on piano the difference is very fine**, heard as a little
+brighter or duller and nothing more — not a change of identity, not a change of attack clarity.
+Measured, it agrees: holding the envelope at `+5` moves the average-spectrum centroid from 1512 Hz
+to 1132 Hz, and at `−3` from 924 Hz to 1056 Hz, with upper-band energy moving by well under a
+decibel. That is a spectral tilt, and a tilt is what the ear reports. Formant preservation is a
+large effect on a voice, whose identity lives in narrow peaks; on a piano, whose envelope is broad,
+it is nearly a no-op. Which is another point in timestretch's favour rather than against it: the
+engine that has no formant stage was preferred.
 
 Measured beside the verdict, and not audible in it: timestretch and Rubber Band transpose a 220 Hz
 tone exactly (0.0 cents of static error at `−3`, `+2` and `+5`); Signalsmith is 7.2 cents sharp at
 `+2` and within a cent at the others. The formant toggle is bit-identical at zero transposition on
 both engines that have one, so it acts on the pitch stage only.
 
-Consequences in [ADR-0009](docs/adr/0009-the-default-engine-is-timestretch.md): the default engine
+Consequences in [ADR-0009](../../docs/adr/0009-the-default-engine-is-timestretch.md): the default engine
 is timestretch, the set stays Signalsmith plus timestretch, Rubber Band stays out of v1, and
 formants are engaged where an engine has a stage rather than exposed as a preference.
 
