@@ -9,26 +9,24 @@
 
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::Arc;
 
 use gpui_kit::base::dock::{Panel as BasePanel, PanelEvent};
 use gpui_kit::component::{
-    ActiveTheme as _, Sizable as _,
+    ActiveTheme as _, Disableable as _, Sizable as _,
     button::Button,
     command::{Command, CommandItem, CommandState},
     dock::{
         DockArea, DockAreaState, DockEvent, DockPlacement, DockSkin, Panel, panel_handle,
         register_panel,
     },
+    input::{Input, InputEvent, InputState},
     switch::Switch,
 };
 use gpui_kit::*;
 
 use crate::layout;
-use crate::model;
-use crate::view::{
-    PanelOff, PanelRight, TogglePalette, WaveformView,
-};
+use crate::marks::Target;
+use crate::view::{PanelOff, PanelRight, SwitchRow, TogglePalette, WaveformView};
 
 /// Where the spike writes. Everything lives inside the crate — `crates/toolkit-spike-gpui/.spike/`
 /// — because a throwaway spike must not leave anything behind in `~/.config` or `~/.local/state`
@@ -84,8 +82,8 @@ const DEFAULT_KEYMAP: &str = r#"{
 /// becomes the action enum.
 fn bind_action(cx: &mut App, keystroke: &str, action: &str) {
     use crate::view::{
-        Fit, Isolate, NextTheme, PanelOff, PanelRight, SeekBack, SeekForward, TogglePalette,
-        TogglePlayhead, ZoomIn, ZoomOut, ZoomSelection,
+        CycleLayer, CycleLayerBack, DeleteMark, Fit, Isolate, NextTheme, PanelOff, PanelRight,
+        Redo, SeekBack, SeekForward, TogglePlayhead, Undo, ZoomIn, ZoomOut, ZoomSelection,
     };
 
     // `KeyBinding::load` is the dynamic entry point: it takes a `Box<dyn Action>` and resolves
@@ -113,6 +111,11 @@ fn bind_action(cx: &mut App, keystroke: &str, action: &str) {
         "waveform::TogglePalette" => bind(Box::new(TogglePalette), cx),
         "waveform::PanelRight" => bind(Box::new(PanelRight), cx),
         "waveform::PanelOff" => bind(Box::new(PanelOff), cx),
+        "waveform::DeleteMark" => bind(Box::new(DeleteMark), cx),
+        "waveform::Undo" => bind(Box::new(Undo), cx),
+        "waveform::Redo" => bind(Box::new(Redo), cx),
+        "waveform::CycleLayer" => bind(Box::new(CycleLayer), cx),
+        "waveform::CycleLayerBack" => bind(Box::new(CycleLayerBack), cx),
         other => eprintln!("keymap: unknown action {other}"),
     }
 }
@@ -141,6 +144,12 @@ fn load_keymap(cx: &mut App) {
     }
 }
 
+/// A selected row carries the muted surface; an unselected one carries none, and the panel shows
+/// through. GPUI 0.11 has no `when` combinator on an element, so the branch is a function.
+fn row_bg(row: Div, selected: bool, colour: Hsla) -> Div {
+    if selected { row.bg(colour) } else { row }
+}
+
 /// The two views of the document panel, as tabs in one dock group — the shape the egui
 /// prototype's `SidePanel` fakes with hand-drawn tabs.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -160,17 +169,72 @@ impl DocView {
 
 pub struct DocPanel {
     view: DocView,
-    spike: WeakEntity<WaveformView>,
+    spike: Entity<WaveformView>,
+    /// The label of the selected mark. One field for the selection, not one per row: the panel is
+    /// the editor and the caret has one place to be.
+    label: Entity<InputState>,
+    /// The mark the field last showed, so a new selection re-syncs it and a sync does not read as
+    /// typing.
+    shown: Option<Target>,
     focus: FocusHandle,
+    _spike_subscription: Option<Subscription>,
+    _label_subscription: Option<Subscription>,
 }
 
 impl DocPanel {
-    fn new(view: DocView, spike: WeakEntity<WaveformView>, cx: &mut App) -> Self {
-        Self {
+    pub(crate) fn new(
+        view: DocView,
+        spike: Entity<WaveformView>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let label = cx.new(|cx| InputState::new(window, cx).placeholder("label"));
+        let mut panel = Self {
             view,
-            spike,
+            spike: spike.clone(),
+            label: label.clone(),
+            shown: None,
             focus: cx.focus_handle(),
-        }
+            _spike_subscription: None,
+            _label_subscription: None,
+        };
+
+        panel._label_subscription = Some(cx.subscribe(&label, |this, _, event, cx| {
+            match event {
+                InputEvent::Change => {
+                    let text = this.label.read(cx).value().to_string();
+                    this.spike.update(cx, |spike, cx| {
+                        spike.set_label(text);
+                        cx.notify();
+                    });
+                }
+                // A new stretch of typing opens one undo step, not one per character.
+                InputEvent::Focus => this.spike.update(cx, |spike, _| spike.begin_label_edit()),
+                _ => {}
+            }
+        }));
+
+        // The field follows the selection, and `prompt on place` puts the caret in it as soon as
+        // a mark appears.
+        panel._spike_subscription = Some(cx.observe_in(&spike, window, |this, spike, window, cx| {
+            let selected = spike.read(cx).selected();
+            let label = spike.read(cx).selected_label();
+            if selected != this.shown
+                || this.label.read(cx).value().as_ref() != label.as_str()
+            {
+                this.shown = selected;
+                this.label.update(cx, |state, cx| {
+                    state.set_value(label, window, cx);
+                });
+            }
+            let prompt = spike.update(cx, |spike, _| spike.take_label_focus());
+            if prompt {
+                this.label
+                    .update(cx, |state, cx| state.focus(window, cx));
+            }
+            cx.notify();
+        }));
+        panel
     }
 }
 
@@ -196,12 +260,7 @@ impl Focusable for DocPanel {
 
 impl Render for DocPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let Some(spike) = self.spike.upgrade() else {
-            return div().size_full().into_any_element();
-        };
-        let spike = spike.read(cx);
-        let structure = spike.structure();
-        let layers = spike.layers();
+        let structure = self.spike.read(cx).structure();
         let muted = cx.theme().colors.muted_foreground;
         let row = |title: String, detail: String| {
             div()
@@ -247,25 +306,223 @@ impl Render for DocPanel {
                     )
                 }))
                 .into_any_element(),
-            DocView::Marks => body
-                .child(
-                    div().pb_2().text_color(muted).child(format!(
-                        "{} layers · {} marks",
-                        layers.len(),
-                        layers.iter().map(|layer| layer.marks.len()).sum::<usize>()
-                    )),
-                )
-                .children(layers.iter().enumerate().flat_map(|(index, layer)| {
-                    let head = row(
-                        format!("{} {}", index + 1, layer.name),
-                        format!("{} marks", layer.marks.len()),
-                    );
-                    std::iter::once(head).chain(layer.marks.iter().map(|time| {
-                        row("   mark".to_string(), layout::timecode(*time))
-                    }))
-                }))
-                .into_any_element(),
+            DocView::Marks => self.render_marks(body, cx).into_any_element(),
         }
+    }
+}
+
+impl DocPanel {
+    /// The marks panel as #11 asks for it: a switchboard over the six questions, a label field for
+    /// the selected mark, and a layer list that places, shows, isolates and deletes without the
+    /// canvas. The egui pass found that the panel has to be the editor, not only the readout.
+    fn render_marks(&mut self, body: Stateful<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
+        let document = self.spike.read(cx).document();
+        let selected = self.spike.read(cx).selected();
+        let armed = self.spike.read(cx).armed_layer();
+        let only = self.spike.read(cx).only();
+        let muted = cx.theme().colors.muted_foreground;
+        let border = cx.theme().colors.border;
+        let selected_bg = cx.theme().colors.muted;
+
+        let switchboard = div().flex().flex_row().flex_wrap().gap_1().pb_2().children(
+            SwitchRow::ALL.iter().map(|row| {
+                let row = *row;
+                Button::new(format!("switch-{}", row.title()))
+                    .small()
+                    .label(format!("{}: {}", row.title(), self.spike.read(cx).switch_value(row)))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.spike.update(cx, |spike, cx| {
+                            spike.cycle_switch(row);
+                            cx.notify();
+                        });
+                    }))
+            }),
+        );
+
+        let label_row = div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_2()
+            .pb_2()
+            .child(div().text_color(muted).child("label"))
+            .child(
+                // A field that asks for the rest of its row widens a resizable panel, and a wider
+                // row hands it more room: the egui pass's finding. Fixed width, not `flex_1`.
+                div()
+                    .w(px(150.0))
+                    .flex_none()
+                    .child(Input::new(&self.label).small().cleanable(false)),
+            )
+            .child(match selected {
+                Some(target) => Button::new(("delete-selected", target.mark))
+                    .small()
+                    .label("Delete")
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.spike.update(cx, |spike, cx| {
+                            spike.delete_target(target, cx);
+                            cx.notify();
+                        });
+                    })),
+                None => Button::new("delete-selected-none").small().label("Delete").disabled(true),
+            });
+
+        let layers = document.layers.iter().enumerate().map(|(index, layer)| {
+            let is_armed = armed == Some(index);
+            let hidden = !layer.visible || only.is_some_and(|only| only != index);
+            // Two rows, not one: four controls in a 320 px panel clipped the switch labels on
+            // the first render of this shot.
+            let head = div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .py_1()
+                .border_b_1()
+                .border_color(border)
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            Button::new(("arm-layer", index))
+                                .small()
+                                .label(format!(
+                                    "{} {}{}",
+                                    index + 1,
+                                    layer.name,
+                                    if is_armed { " · editing" } else { "" }
+                                ))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.spike.update(cx, |spike, cx| {
+                                        spike.arm(index);
+                                        cx.notify();
+                                    });
+                                })),
+                        )
+                        .child(div().flex_1())
+                        .child(
+                            Button::new(("place-here", index))
+                                .small()
+                                .label("+")
+                                .tooltip("Place a mark at the playhead")
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.spike.update(cx, |spike, cx| {
+                                        spike.place_at_playhead(index);
+                                        cx.notify();
+                                    });
+                                })),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap_3()
+                        .child(
+                            Switch::new(("only", index))
+                                .small()
+                                .checked(only == Some(index))
+                                .label("only")
+                                .on_change(cx.listener(move |this, checked, _, cx| {
+                                    let checked: bool = *checked;
+                                    this.spike.update(cx, |spike, cx| {
+                                        spike.set_only(checked.then_some(index));
+                                        cx.notify();
+                                    });
+                                })),
+                        )
+                        .child(
+                            Switch::new(("shown", index))
+                                .small()
+                                .checked(layer.visible)
+                                .label("shown")
+                                .on_change(cx.listener(move |this, checked, _, cx| {
+                                    let checked: bool = *checked;
+                                    this.spike.update(cx, |spike, cx| {
+                                        spike.set_layer_visible(index, checked);
+                                        cx.notify();
+                                    });
+                                })),
+                        ),
+                );
+
+            let marks = layer.marks.iter().map(|mark| {
+                let target = Target {
+                    layer: index,
+                    mark: mark.id,
+                };
+                let is_selected = selected == Some(target);
+                row_bg(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .px_1(),
+                    is_selected,
+                    selected_bg,
+                )
+                    .child(
+                        Button::new(("seek", mark.id))
+                            .small()
+                            .label(layout::timecode(mark.time))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.spike.update(cx, |spike, cx| {
+                                    spike.seek_to(target);
+                                    cx.notify();
+                                });
+                            })),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .text_color(if mark.label.is_empty() { muted } else { cx.theme().colors.foreground })
+                            .child(if mark.label.is_empty() {
+                                "untitled".to_owned()
+                            } else {
+                                mark.label.clone()
+                            }),
+                    )
+                    .child(
+                        Button::new(("delete-mark", mark.id))
+                            .small()
+                            .label("×")
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.spike.update(cx, |spike, cx| {
+                                    spike.delete_target(target, cx);
+                                    cx.notify();
+                                });
+                            })),
+                    )
+                    .into_any_element()
+            });
+
+            div()
+                .flex()
+                .flex_col()
+                .pb_2()
+                .opacity(if hidden { 0.55 } else { 1.0 })
+                .child(head)
+                .children(marks)
+                .into_any_element()
+        });
+
+        body.child(
+            div().pb_2().text_color(muted).child(format!(
+                "{} layers · {} marks · {} undo steps",
+                document.layers.len(),
+                document.count(),
+                self.spike.read(cx).undo_depth()
+            )),
+        )
+        .child(switchboard)
+        .child(label_row)
+        .children(layers)
     }
 }
 
@@ -276,7 +533,7 @@ pub struct WavePanel {
 }
 
 impl WavePanel {
-    fn new(spike: Entity<WaveformView>, cx: &mut App) -> Self {
+    pub(crate) fn new(spike: Entity<WaveformView>, cx: &mut App) -> Self {
         Self {
             spike,
             focus: cx.focus_handle(),
@@ -330,12 +587,14 @@ pub struct Workspace {
 /// layout written by a build that had more panels survives a round trip.
 pub(crate) fn register_panels(spike: &Entity<WaveformView>, cx: &mut App) {
     let weak = spike.downgrade();
-    register_panel(cx, "Structure", move |_, _, cx| {
-        panel_handle(cx.new(|cx| DocPanel::new(DocView::Structure, weak.clone(), cx)))
+    register_panel(cx, "Structure", move |_, window, cx| {
+        let spike = weak.upgrade().expect("the waveform view outlives its panels");
+        panel_handle(cx.new(|cx| DocPanel::new(DocView::Structure, spike, window, cx)))
     });
     let weak = spike.downgrade();
-    register_panel(cx, "Marks", move |_, _, cx| {
-        panel_handle(cx.new(|cx| DocPanel::new(DocView::Marks, weak.clone(), cx)))
+    register_panel(cx, "Marks", move |_, window, cx| {
+        let spike = weak.upgrade().expect("the waveform view outlives its panels");
+        panel_handle(cx.new(|cx| DocPanel::new(DocView::Marks, spike, window, cx)))
     });
     let wave = spike.clone();
     register_panel(cx, "Waveform", move |_, _, cx| {
@@ -353,9 +612,9 @@ pub(crate) fn default_arrangement(
 ) {
     let wave = cx.new(|cx| WavePanel::new(spike.clone(), cx));
     dock.add_panel(wave, DockPlacement::Center, None, window, cx);
-    let structure = cx.new(|cx| DocPanel::new(DocView::Structure, spike.downgrade(), cx));
+    let structure = cx.new(|cx| DocPanel::new(DocView::Structure, spike.clone(), window, cx));
     dock.add_panel(structure, DockPlacement::Right, Some(px(300.0)), window, cx);
-    let marks = cx.new(|cx| DocPanel::new(DocView::Marks, spike.downgrade(), cx));
+    let marks = cx.new(|cx| DocPanel::new(DocView::Marks, spike.clone(), window, cx));
     dock.add_panel(marks, DockPlacement::Right, Some(px(300.0)), window, cx);
 }
 
@@ -457,9 +716,9 @@ impl Workspace {
     /// and the keyboard cannot drift apart — which is the property #5 asked for.
     fn commands(&self, cx: &mut Context<Self>) -> Vec<CommandItem> {
         use crate::view::{
-        Fit, Isolate, NextTheme, PanelOff, PanelRight, SeekBack, SeekForward, TogglePalette,
-        TogglePlayhead, ZoomIn, ZoomOut, ZoomSelection,
-    };
+            CycleLayer, DeleteMark, Fit, Isolate, NextTheme, PanelOff, PanelRight, Redo,
+            SeekBack, SeekForward, TogglePlayhead, Undo, ZoomIn, ZoomOut, ZoomSelection,
+        };
         let item = |label: &str, action: Box<dyn Action>| CommandItem::new().label(label).action(action);
         vec![
             item("Fit piece", Box::new(Fit)),
@@ -473,6 +732,10 @@ impl Workspace {
             item("Seek forward one second", Box::new(SeekForward)),
             item("Panel: toggle the document", Box::new(PanelRight)),
             item("Panel: off", Box::new(PanelOff)),
+            item("Delete the selected mark", Box::new(DeleteMark)),
+            item("Undo", Box::new(Undo)),
+            item("Redo", Box::new(Redo)),
+            item("Cycle the layer being edited", Box::new(CycleLayer)),
         ]
     }
 
@@ -579,7 +842,7 @@ impl Workspace {
                     .checked(self.spike.read(cx).playing())
                     .label("Playhead")
                     .on_change(cx.listener(|this, checked, _window, cx| {
-                        let checked = *checked;
+                        let checked: bool = *checked;
                         this.spike.update(cx, |spike, cx| {
                             spike.set_playing(checked, cx);
                             cx.notify();
