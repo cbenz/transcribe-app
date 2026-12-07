@@ -1,8 +1,7 @@
 # Musical time is derived from the structure
 
 A transcriber does not know a recording's tempo before marking it. What they know is where a
-section starts — the first beat of its first bar — and how many bars it lasts: "A, 8 bars". [Ticket
-19](https://github.com/cbenz/transcribe-app/issues/21) started from the opposite
+section starts — the first beat of its first bar — and how many bars it lasts: "A, 8 bars". [#21](https://github.com/cbenz/transcribe-app/issues/21) started from the opposite
 assumption, a tempo map of segments each carrying a BPM, and arrived here after watching the actual
 gesture in Audipo: markers at part starts, a bar count typed once per part, a zoom on the rising
 front of the first note, and no tempo anywhere in the user's hands.
@@ -76,7 +75,7 @@ a passage is declared without a grid.
 
 ## Considered options
 
-- **A tempo map of segments, each carrying a BPM** — the model ticket 19 opened with. Rejected: it
+- **A tempo map of segments, each carrying a BPM** — the model [#21](https://github.com/cbenz/transcribe-app/issues/21) opened with. Rejected: it
   is a fourth tempo truth next to the boundaries and the bar counts, it can contradict them, it
   needs a lane of its own to be edited in, and in practice the user never had the number in hand —
   they had the bar count.

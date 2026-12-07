@@ -1,18 +1,18 @@
-//! Ticket 09 — how the workspace is arranged.
+//! #8 — how the workspace is arranged.
 //!
-//! The canvas is the ticket 08 stack, and the mono-line view that stood beside it is gone: it
+//! The canvas is the #7 stack, and the mono-line view that stood beside it is gone: it
 //! added nothing but a horizontal offset the model does not have, and the author was never
 //! convinced by it. Everything the workspace adds sits around or inside that one canvas.
 //!
 //! Around the canvas: the tracks. There is no separate track area. In both views the extra
 //! tracks are rows **inside each line** — a chord row above the waveform, a spectrum row below
 //! it — because a strip above a stacked canvas cannot stay aligned with it. The structure keeps
-//! living inside the block where ticket 08 put it.
+//! living inside the block where #7 put it.
 //!
 //! The document is a **panel**, not a mode: a right-hand split, or a bottom split, that holds
 //! the written form of the piece — one block per part, its chords at their free timecodes, its
 //! notes — while the order the parts are played in sits in the margin. The panel is where a
-//! marks or structure editor will live (ticket 16); the mode version of the same idea, an
+//! marks or structure editor will live (#11); the mode version of the same idea, an
 //! atelier that replaces the canvas, is what this pass dropped.
 //!
 //! Demo content (chords, notes) is generated: the prototype judges a layout, not a project file.
@@ -168,7 +168,7 @@ impl DocView {
             }
             DocView::Marks => {
                 "The layers and their marks, one block per layer, each in its own colour. \
-                 The editing gestures stay in ticket 16."
+                 The editing gestures stay in #11."
             }
         }
     }

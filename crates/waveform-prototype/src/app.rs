@@ -14,7 +14,7 @@ use crate::layout::{self, Breaker, Line, MIN_SPAN_SECS};
 use crate::model::{self, Layer, Session, Structure};
 use crate::peaks::Peaks;
 
-/// Ticket 09: the arrangement around the canvas. A child module, so it can reach the same
+/// #8: the arrangement around the canvas. A child module, so it can reach the same
 /// private state the rest of the window touches.
 mod workspace;
 use workspace::{DocPanel, DocView, Hover, NoteEntry, Tracks};
@@ -453,7 +453,7 @@ pub struct Prototype {
     capture_span: Option<f64>,
     pub capture: Option<Capture>,
 
-    // ---- ticket 09: the rows inside a line and the document panel
+    // ---- #8: the rows inside a line and the document panel
     /// Where the written form lives.
     pub panel: DocPanel,
     /// Which view the document panel shows.
@@ -555,7 +555,7 @@ struct Shot {
     /// The range drawing under test.
     selection_style: SelectionStyle,
     help: bool,
-    /// Ticket 09: the rows inside a line and the document panel.
+    /// #8: the rows inside a line and the document panel.
     panel: DocPanel,
     doc_view: DocView,
     chords: bool,
@@ -751,7 +751,7 @@ fn shots() -> Vec<Shot> {
     add("23-help", &|shot| {
         shot.help = true;
     });
-    // Ticket 09: the canvas views, the rows inside a line, and the document panel.
+    // #8: the canvas views, the rows inside a line, and the document panel.
     add("24-layout-fit-chords", &|shot| {
         shot.look = Look::Blocks;
         shot.chords = true;
@@ -2636,7 +2636,7 @@ impl Prototype {
     ) {
         let p = self.palette();
         let card_width = layout::line_width(line, view.zoom).min(view.wave.width());
-        // The tracks of ticket 09: in the one-canvas arrangement the extra rows live inside the
+        // The tracks of #8: in the one-canvas arrangement the extra rows live inside the
         // line, so the canvas keeps the window and the structure stays where it already was
         // (inside the block). Every other arrangement paints its tracks outside the canvas.
         let top_rows = self.tracks.per_line_top();

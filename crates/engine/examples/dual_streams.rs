@@ -32,7 +32,7 @@ use engine::{AudioClip, TimeStretchEngine, available_engines, decode, synth};
 const EXCERPT_S: f64 = 8.0;
 const POS_A_S: f64 = 12.0;
 const POS_B_S: f64 = 100.0;
-/// The engines v1 ships ([ticket 18](https://github.com/cbenz/transcribe-app/issues/18)).
+/// The engines v1 ships ([#18](https://github.com/cbenz/transcribe-app/issues/18)).
 const SHIPPED: [&str; 2] = ["Signalsmith", "timestretch"];
 const SPEEDS: [f64; 4] = [1.0, 0.5, 0.25, 0.1];
 const CALLBACK_PERIOD: Duration = Duration::from_millis(5);

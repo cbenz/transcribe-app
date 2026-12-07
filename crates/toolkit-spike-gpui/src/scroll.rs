@@ -1,4 +1,4 @@
-//! The three wheel models the ticket 08 prototype compares, driven from GPUI's raw
+//! The three wheel models the #7 prototype compares, driven from GPUI's raw
 //! `ScrollWheelEvent` deltas the same way the egui prototype drives its own.
 //!
 //! The interesting part for the toolkit comparison is who owns time: egui repaints every frame, so

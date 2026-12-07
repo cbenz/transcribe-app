@@ -1,7 +1,7 @@
 # toolkit-spike-gpui
 
-Throwaway code that answers [issue #14](https://github.com/cbenz/transcribe-app/issues/14):
-what the ticket 08 waveform stack looks like when it is written in GPUI with `gpui-kit`, next to
+Throwaway code that answers [#14](https://github.com/cbenz/transcribe-app/issues/14):
+what the [#7](https://github.com/cbenz/transcribe-app/issues/7) waveform stack looks like when it is written in GPUI with `gpui-kit`, next to
 the same screen written in egui in `crates/waveform-prototype`.
 
 Nothing here is promoted to `crates/app`. The report is `REPORT.md`; this file only says how to
@@ -71,7 +71,7 @@ Worth knowing before trusting a screenshot:
   redocks and persists; it says nothing about the Wayland path the app would ship on.
 - The claims that matter no longer depend on either: `cargo test` asserts the layout round-trip
   headlessly, with no display server at all.
-- For the GPU number ticket 21 asks for, run the release build **on the session** — sway has DRI3,
+- For the GPU number [#14](https://github.com/cbenz/transcribe-app/issues/14) asks for, run the release build **on the session** — sway has DRI3,
   Xvfb does not:
 
   ```sh
@@ -96,7 +96,7 @@ Worth knowing before trusting a screenshot:
 cargo test -p toolkit-spike-gpui
 ```
 
-`src/disqualifiers.rs` answers ticket 21's four short questions with four tests: a wheel event
+`src/disqualifiers.rs` answers [#14](https://github.com/cbenz/transcribe-app/issues/14)'s four short questions with four tests: a wheel event
 driven headlessly, a screenshot with no window on screen, an IME composition reaching a `gpui-kit`
 input, and what AccessKit receives from a hand-drawn canvas. The screenshot test writes
 `shots/headless-1024x640.png`.

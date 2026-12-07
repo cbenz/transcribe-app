@@ -16,7 +16,7 @@ Single-context layout: `GLOSSARY.md` plus `docs/adr/` at the repo root. See `doc
 
 ### GPUI Kit skills
 
-The app is built on **gpui-kit** — ticket 21's verdict, to be recorded as ADR-0007. GPUI Kit ships
+The app is built on **gpui-kit** — [#14](https://github.com/cbenz/transcribe-app/issues/14)'s verdict, to be recorded as ADR-0007. GPUI Kit ships
 its normative guides as agent skills: the Coding Guides (architecture, `RenderOnce` vs `Entity<T>`,
 state ownership, stable identity, naming, testing) and the Design Guides (layout, spacing,
 hierarchy, interaction states, overlays, copy). They are requirements, not inspiration, and they

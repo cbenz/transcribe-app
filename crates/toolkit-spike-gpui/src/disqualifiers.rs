@@ -1,4 +1,4 @@
-//! The four short disqualifiers ticket 21 lists before anything else, as tests rather than
+//! The four short disqualifiers #14 lists before anything else, as tests rather than
 //! claims: a wheel event driven headlessly, a screenshot taken without a window on screen, an IME
 //! composition reaching a `gpui-kit` input, and what AccessKit receives from a hand-drawn canvas.
 //!

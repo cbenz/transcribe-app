@@ -1,8 +1,8 @@
 # waveform-prototype
 
-Throwaway code that answers [issue #7](https://github.com/cbenz/transcribe-app/issues/7)
+Throwaway code that answers [#7](https://github.com/cbenz/transcribe-app/issues/7)
 — what the multi-line waveform looks like, and how it behaves on a piece of music — and, since
-[issue #8](https://github.com/cbenz/transcribe-app/issues/8), how the
+[#8](https://github.com/cbenz/transcribe-app/issues/8), how the
 workspace is arranged around it. It is not the player, and nothing here is meant to survive into
 `crates/app`.
 
@@ -17,7 +17,7 @@ cargo run --release -p waveform-prototype -- --scene-bench   # geometry timing, 
 ```
 
 `--scene-bench` is the egui side of the toolkit comparison in
-[ticket #14](https://github.com/cbenz/transcribe-app/issues/14): it
+[#14](https://github.com/cbenz/transcribe-app/issues/14): it
 times one headless `egui` pass at the five zoom/line-height pairs the GPUI spike measures, and
 prints the shape count next to it. The numbers are in that spike's `REPORT.md`, with the caveat
 that the two timings do not cover the same operation.
@@ -97,10 +97,10 @@ a veil of the surface colour, because a part that does not count should not comp
 
 ## The workspace
 
-Issue 09 asks what the canvas shares the window with, and where the document lives. The `WORKSPACE`
+Issue [#8](https://github.com/cbenz/transcribe-app/issues/8) asks what the canvas shares the window with, and where the document lives. The `WORKSPACE`
 row of the top bar holds the switches; `tab` swaps the two canvas views.
 
-**One canvas.** The ticket 08 stack is the only view, and the prototype now says so: a
+**One canvas.** The [#7](https://github.com/cbenz/transcribe-app/issues/7) stack is the only view, and the prototype now says so: a
 mono-line view was built, then dropped — it added nothing but a horizontal offset the stacked
 model does not have, and the author was never convinced it earned its keep. So the piece always
 wraps into lines, the zoom is the only way to see detail, and `tab` is free again.
@@ -148,7 +148,7 @@ at its top left, and nothing above them:
 Resizing the panel or the window **re-fits** the piece: the canvas width changing refits instead
 of hiding a line's worth of music. The wording follows `GLOSSARY.md`: `mark`, never `marker`.
 
-The panel is where a marks or structure editor goes next (ticket 16), and where the archived
+The panel is where a marks or structure editor goes next ([#11](https://github.com/cbenz/transcribe-app/issues/11)), and where the archived
 Transcrinote had its navigation panel; here the structure is the first view rather than a list.
 The mode version built first — an atelier that replaces the canvas, with a minibuffer — was
 dropped: a document split to the right keeps the music in sight.
@@ -287,7 +287,7 @@ The verdict belongs to the author and lives in the issue. What the prototype mak
 - Fit to screen with part-aligned lines needs the line height to adapt, otherwise the whole piece
   lands in a fifth of the window.
 
-## Findings — the workspace (issue 09)
+## Findings — the workspace ([#8](https://github.com/cbenz/transcribe-app/issues/8))
 
 - **A strip and a stacked line disagree about what a row is.** The strip above the canvas is one
   row for the window; a line is one row per line. Keeping the strips aligned meant giving up the

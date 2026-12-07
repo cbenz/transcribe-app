@@ -7,7 +7,7 @@ against the egui prototype in `crates/waveform-prototype`. No code is promoted; 
 
 ## What was built, and what it does not cover
 
-| The ticket 08 screen | egui prototype | GPUI spike |
+| The [#7](https://github.com/cbenz/transcribe-app/issues/7) screen | egui prototype | GPUI spike |
 |---|---|---|
 | Line breaking: Continuous, break at part changes | yes | yes, both |
 | One global time scale, ragged rows, short part leaves its row empty | yes | yes |
@@ -143,7 +143,7 @@ Worth recording, because it is the part a reader would otherwise blame on GPUI:
 - **It drew the synthetic signal, not the piece.** `peaks::synthetic` is noise by construction: a
   solid grey band where the egui prototype shows Garner. The spike now opens the prototype's own
   default recording and only falls back to the synthetic signal when the file is missing.
-- **It used the wrong part palette.** The prototype's demo content hardcodes `Muted`; the ticket 08
+- **It used the wrong part palette.** The prototype's demo content hardcodes `Muted`; the [#7](https://github.com/cbenz/transcribe-app/issues/7)
   answer opens on `Sorbet`. The spike now applies the palette over the parts, and `p` cycles the
   four sets.
 - **It ignored `gpui-kit`'s theme.** The chrome was painted with a hand-rolled palette. It now
@@ -157,7 +157,7 @@ Worth recording, because it is the part a reader would otherwise blame on GPUI:
 
 ## Findings
 
-**The stroke claim of ticket 02 is dead.** `PathStyle::Stroke(StrokeOptions)`,
+**The stroke claim of [#3](https://github.com/cbenz/transcribe-app/issues/3) is dead.** `PathStyle::Stroke(StrokeOptions)`,
 `PathBuilder::stroke(px(w))`, dash arrays, and a `Background::LinearGradient` fill all exist in
 `gpui-pre` 0.3.14. The spike uses a filled `Path` for the playhead triangle and a stroked `Path`
 for the minimap thumb, and neither is a workaround.
@@ -254,7 +254,7 @@ canvas component (band text) goes the other way.
 
 ## The four disqualifiers, answered by tests
 
-Ticket 21 lists four things egui does not have to be cleared before anything else. All four are
+[#14](https://github.com/cbenz/transcribe-app/issues/14) lists four things egui does not have to be cleared before anything else. All four are
 `#[gpui_kit::test]` cases in `src/disqualifiers.rs`; `cargo test -p toolkit-spike-gpui` runs them
 in 1.9 s including the eleven tests the shared domain already had.
 
@@ -308,7 +308,7 @@ and no display server of any kind. Steps 1–5 below are the interactive pass:
 5. `t` — a binding read from the keymap **file** — switches the theme, which proves the file reaches
    `KeyBinding::load` and dispatches the `Action`.
 
-That last point is the answer to the ticket's question about ticket 04. **The settings file
+That last point is the answer to the ticket's question about [#5](https://github.com/cbenz/transcribe-app/issues/5). **The settings file
 survives in shape and changes in content.** The overrides file is still a file, still hand-editable,
 still user-owned — but `KeyBinding::load` takes a `Box<dyn Action>`, so a JSON file naming
 `spike::Fit` needs something on this side to turn that name into an action. GPUI's own keymap
@@ -332,7 +332,7 @@ Explanations of what the four disqualifier tests do *not* prove, then what needs
 4. **A screen reader listening**: the tree carries a role and a name now, but no AT-SPI client has
    read it, and the per-line nodes the component inventory assumes are not built.
 5. **A human on both builds for an hour.** The dock, the palette and the keymap are tryable and
-   verified by driving them, but the author's own hands are the measurement ticket 21 asks for.
+   verified by driving them, but the author's own hands are the measurement [#14](https://github.com/cbenz/transcribe-app/issues/14) asks for.
 
 ## Verdict
 

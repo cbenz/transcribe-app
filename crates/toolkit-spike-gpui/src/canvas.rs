@@ -19,9 +19,9 @@ use crate::peaks::Peaks;
 /// parts read as beads on a rail rather than as a continuous surface.
 const GAP: f32 = 2.0;
 const INSET: f32 = 2.0;
-/// Block corner radius, from the ticket 08 answer.
+/// Block corner radius, from the #7 answer.
 const BLOCK_RADIUS: f32 = 3.0;
-/// Width of the minimap rail, as in the ticket 08 answer.
+/// Width of the minimap rail, as in the #7 answer.
 pub const MINIMAP_WIDTH: f32 = 52.0;
 
 /// Everything the canvas needs, owned. The `canvas` closures are `'static`, so the entity hands

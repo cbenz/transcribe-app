@@ -22,8 +22,8 @@ use crate::peaks::Peaks;
 use crate::scroll::{Scroll, ScrollModel};
 
 /// The commands of the screen, as GPUI wants them: a unit struct per command, dispatchable by
-/// key binding, by the command palette, by a menu item — one table, the way ticket 04 asked.
-/// Whether ticket 04's settings file survives is the question; the answer starts here, because
+/// key binding, by the command palette, by a menu item — one table, the way #5 asked.
+/// Whether #5's settings file survives is the question; the answer starts here, because
 /// `KeyBinding::new` takes an action value, not a name.
 actions!(
     waveform,
@@ -94,7 +94,7 @@ pub fn frame_times() -> (f32, f32, f32) {
     )
 }
 
-/// The waveform view: the ticket 08 stack, its session state and the two canvases.
+/// The waveform view: the #7 stack, its session state and the two canvases.
 ///
 /// Everything the egui prototype keeps in a `Frame` struct plus a `frame()` method lives here as
 /// an `Entity` with `Render` and listeners, which is the part of GPUI a reader has to feel to
@@ -121,13 +121,13 @@ pub struct WaveformView {
     _slider_subscription: Option<Subscription>,
     /// The last measured frame time, so the report can quote a number instead of a feeling.
     pub last_frame_ms: f32,
-    /// The line-index gutter, off by default as in the ticket 08 answer.
+    /// The line-index gutter, off by default as in the #7 answer.
     show_numbers: bool,
     /// Where a drag on the canvas started, in seconds. The stack has no horizontal scroll, so a
     /// drag across a line break spans real time on two rows rather than a rectangle: the range is
     /// kept in time, and each line paints its own part of it.
     selection_anchor: Option<f64>,
-    /// Sorbet by default: the ticket 08 answer's palette, not the one the demo content hardcodes.
+    /// Sorbet by default: the #7 answer's palette, not the one the demo content hardcodes.
     part_palette: model::PartPalette,
     /// The app opens fitted, like the prototype.
     fitted: bool,
@@ -322,7 +322,7 @@ impl WaveformView {
         }
     }
 
-    /// The demo structure hardcodes the Muted set; the ticket 08 answer opens on Sorbet, so the
+    /// The demo structure hardcodes the Muted set; the #7 answer opens on Sorbet, so the
     /// palette is applied over the parts rather than baked into the content.
     fn restructure(&mut self) {
         let duration = self.structure.duration();

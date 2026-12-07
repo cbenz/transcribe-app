@@ -1,6 +1,6 @@
 [package]
 name = "toolkit-spike-gpui"
-description = "Throwaway spike: the ticket 08 waveform stack drawn with GPUI, for ticket 18"
+description = "Throwaway spike: the #7 waveform stack drawn with GPUI, for #14"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

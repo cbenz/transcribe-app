@@ -1,12 +1,9 @@
 # The app is built on gpui-kit
 
-The app is a free desktop application for Windows, macOS and Linux; [ticket
-02](https://github.com/cbenz/transcribe-app/issues/3) answered the toolkit
-question on paper in favour of eframe/egui, and [ticket
-21](https://github.com/cbenz/transcribe-app/issues/14) reopened it
-because three of its four grounds had expired. The screen of [tickets
-08](https://github.com/cbenz/transcribe-app/issues/7) and
-[09](https://github.com/cbenz/transcribe-app/issues/8) was therefore built
+The app is a free desktop application for Windows, macOS and Linux; [#3](https://github.com/cbenz/transcribe-app/issues/3) answered the toolkit
+question on paper in favour of eframe/egui, and [#14](https://github.com/cbenz/transcribe-app/issues/14) reopened it
+because three of its four grounds had expired. The screen of [#7](https://github.com/cbenz/transcribe-app/issues/7) and
+[#8](https://github.com/cbenz/transcribe-app/issues/8) was therefore built
 twice: `crates/waveform-prototype` in egui, `crates/toolkit-spike-gpui` on `gpui-kit`. The author
 weighed both and chose **gpui-kit** — GPUI, plus `gpui-base` for behaviour and `gpui-component`
 for the styled system.
@@ -27,7 +24,7 @@ and not as a ranking. What they show is that a per-frame rebuild is viable on bo
 open question.
 
 **The input paths egui gets for free are answered.** The four disqualifiers that ruled GPUI out in
-ticket 02 are now tests: wheel events driven headlessly, an IME composition reaching a
+[#3](https://github.com/cbenz/transcribe-app/issues/3) are now tests: wheel events driven headlessly, an IME composition reaching a
 `gpui-kit` input, a screenshot taken with no window on screen, and AccessKit reached from a
 hand-drawn surface only when it is told to expose one. Drag-to-select, click-to-seek and the dock's
 layout round-trip joined them.
@@ -42,8 +39,7 @@ What this does not settle, and what the ADR deliberately leaves alone:
 - **The shortcuts file.** ADR-0003 has shortcuts in a user settings file holding overrides only.
   `KeyBinding::load` takes a JSON of action names, so the spike wrote a file holding *every*
   binding and matched names to actions in code. Two models are now possible and they differ in
-  what a user's file means across versions; [ticket
-  22](https://github.com/cbenz/transcribe-app/issues/15) decides it.
+  what a user's file means across versions; [#15](https://github.com/cbenz/transcribe-app/issues/15) decides it.
 - **The kit version.** This spike was written against `gpui-kit` 0.11 and the guides on `main`
   track 0.12. `crates/app` starts on one of them, and that choice belongs to the ticket that
   creates it.

@@ -1,4 +1,4 @@
-//! Throwaway prototype for issue 08: what the multi-line waveform looks like, and how it behaves.
+//! Throwaway prototype for #7: what the multi-line waveform looks like, and how it behaves.
 //!
 //! ```sh
 //! cargo run --release -p waveform-prototype                    # a real piece from ~/Music

@@ -1,9 +1,9 @@
 # Objective metrics for slowdown quality
 
 Research note, written 2026-11. Question from
-[issue 11](../issues/11-research-objective-slowdown-metrics.md), context from
+[#9](https://github.com/cbenz/transcribe-app/issues/9), context from
 [rust-time-stretch-engines.md](rust-time-stretch-engines.md) and the
-[bench prototype ticket](../issues/06-prototype-desktop-time-stretch-bench.md).
+[bench prototype ticket](https://github.com/cbenz/transcribe-app/issues/6).
 
 Context assumed: a Rust bench that renders a solo-piano (and a few synthetic) excerpts through
 four engines at 0.25×, 0.5× and 0.1×, and has to rank them without pretending to replace the

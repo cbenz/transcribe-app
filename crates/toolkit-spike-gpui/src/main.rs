@@ -1,4 +1,4 @@
-//! Throwaway spike for [ticket 18]: the multi-line waveform of the ticket 08 prototype, drawn with
+//! Throwaway spike for [#14]: the multi-line waveform of the #7 prototype, drawn with
 //! GPUI and `gpui-kit` instead of egui.
 //!
 //! The point is not the code, it is the comparison: the same screen, written the way a GPUI
@@ -55,7 +55,7 @@ fn main() {
             _ => file = Some(arg),
         }
     }
-    // The prototype's default: the piece the ticket 08 answer was judged on. A spike run on the
+    // The prototype's default: the piece the #7 answer was judged on. A spike run on the
     // synthetic signal compares two different pictures, not two toolkits.
     let file: Option<std::path::PathBuf> = file
         .map(std::path::PathBuf::from)

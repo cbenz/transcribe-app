@@ -1,8 +1,8 @@
 # Two time-stretch streams at once
 
 Measurements, 2026-12-06. Question from
-[issue 29](https://github.com/cbenz/transcribe-app/issues/29), a fact the dual playhead
-([issue 27](https://github.com/cbenz/transcribe-app/issues/27)) waits on. Method and numbers;
+[#29](https://github.com/cbenz/transcribe-app/issues/29), a fact the dual playhead
+([#27](https://github.com/cbenz/transcribe-app/issues/27)) waits on. Method and numbers;
 the decision belongs to the ticket that reads them.
 
 ## The question

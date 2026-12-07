@@ -1,7 +1,7 @@
 //! The shell, ported from `gpui-kit`: a dock with the document panel in it, a command palette,
 //! and commands that are GPUI `Action`s bound from a keymap file.
 //!
-//! This is the half of [ticket 21](../../../.scratch/transcribe-app-v1/issues/21-prototype-choose-the-gui-toolkit.md)
+//! This is the half of #14
 //! that could flip the verdict: egui's arm has a fixed `SidePanel` and a hand-rolled palette, so
 //! if the dock, the palette and the keymap come off the shelf here, that is what the pre-1.0 pin
 //! buys. The layout is persisted to a JSON file and reloaded at startup, because a screenshot of
@@ -55,7 +55,7 @@ fn layout_path() -> PathBuf {
     spike_dir("TOOLKIT_SPIKE_STATE_DIR", "dock.json")
 }
 
-/// The keymap: ticket 04 settled a settings file holding *overrides only*; this file is the
+/// The keymap: #5 settled a settings file holding *overrides only*; this file is the
 /// spike's answer to "does that survive?" — it holds the bindings, and the names in it are GPUI
 /// action names.
 fn keymap_path() -> PathBuf {
@@ -80,7 +80,7 @@ const DEFAULT_KEYMAP: &str = r#"{
 
 /// `KeyBinding::new` takes an action *value*, so a JSON file naming actions needs a table on this
 /// side. That table is what GPUI's own keymap loader keeps in its action registry; writing it by
-/// hand here is the finding, not a shortcut — ticket 04's command table does not disappear, it
+/// hand here is the finding, not a shortcut — #5's command table does not disappear, it
 /// becomes the action enum.
 fn bind_action(cx: &mut App, keystroke: &str, action: &str) {
     use crate::view::{
@@ -92,7 +92,7 @@ fn bind_action(cx: &mut App, keystroke: &str, action: &str) {
     // `secondary-` against the host OS, which is what a file-driven keymap needs. What it does
     // *not* do is turn a name into an action — that resolution is GPUI's action registry, and a
     // spike with twelve commands writes it by hand instead of registering them. This match is the
-    // cost ticket 04's command table pays for moving to `Action`.
+    // cost #5's command table pays for moving to `Action`.
     let predicate = Rc::new(KeyBindingContextPredicate::parse("waveform").expect("a literal context"));
     let bind = |action: Box<dyn Action>, cx: &mut App| {
         match KeyBinding::load(keystroke, action, Some(predicate.clone()), false, None, cx) {
@@ -454,7 +454,7 @@ impl Workspace {
     }
 
     /// The command list. Every item carries the same `Action` the keymap binds, so the palette
-    /// and the keyboard cannot drift apart — which is the property ticket 04 asked for.
+    /// and the keyboard cannot drift apart — which is the property #5 asked for.
     fn commands(&self, cx: &mut Context<Self>) -> Vec<CommandItem> {
         use crate::view::{
         Fit, Isolate, NextTheme, PanelOff, PanelRight, SeekBack, SeekForward, TogglePalette,
