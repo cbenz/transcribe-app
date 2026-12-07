@@ -41,6 +41,51 @@ impl fmt::Display for EngineError {
 
 impl std::error::Error for EngineError {}
 
+/// What an engine can do about pitch, beside the stretch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PitchStage {
+    /// No pitch stage of its own: transposition is the host's problem.
+    None,
+    /// Shifts pitch, with no control over the spectral envelope.
+    Pitch,
+    /// Shifts pitch and can hold the envelope where it was.
+    PitchWithFormants,
+}
+
+/// The engine's own pitch stage, and whether the formant envelope follows it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RenderOptions {
+    /// Pitch shift in semitones, applied by the engine's own stage. 0.0 leaves it alone.
+    pub semitones: f32,
+    /// Ask the engine to hold the spectral envelope while transposing, so a piano reads as a
+    /// piano transposed rather than a tape sped up. Inert without a transposition, and ignored by
+    /// engines whose [`PitchStage`] has no formant control.
+    pub preserve_formants: bool,
+}
+
+impl Default for RenderOptions {
+    fn default() -> Self {
+        Self {
+            semitones: 0.0,
+            preserve_formants: false,
+        }
+    }
+}
+
+impl RenderOptions {
+    pub fn pitch(semitones: f32, preserve_formants: bool) -> Self {
+        Self {
+            semitones,
+            preserve_formants,
+        }
+    }
+
+    /// Nothing asked of the pitch stage: `render` and `render_with` are the same render.
+    pub fn is_plain(&self) -> bool {
+        self.semitones == 0.0 && !self.preserve_formants
+    }
+}
+
 /// A time-stretch engine. `speed` is a playback-speed multiplier: 1.0 leaves the excerpt untouched,
 /// 0.5 makes it twice as long, 0.1 ten times as long.
 pub trait TimeStretchEngine: Send + Sync {
@@ -49,6 +94,28 @@ pub trait TimeStretchEngine: Send + Sync {
     /// Reported algorithmic latency, when the binding exposes it.
     fn latency(&self) -> Option<Latency>;
     fn render(&mut self, input: &AudioClip, speed: f64) -> Result<AudioClip, EngineError>;
+
+    /// What this engine can do about pitch, beside the stretch.
+    fn pitch_stage(&self) -> PitchStage {
+        PitchStage::None
+    }
+
+    /// Render with the engine's own pitch stage engaged. The plain case delegates to `render`.
+    fn render_with(
+        &mut self,
+        input: &AudioClip,
+        speed: f64,
+        options: RenderOptions,
+    ) -> Result<AudioClip, EngineError> {
+        if options.is_plain() {
+            self.render(input, speed)
+        } else {
+            Err(EngineError::Unsupported(format!(
+                "{} has no pitch stage",
+                self.name()
+            )))
+        }
+    }
 }
 
 /// Every engine compiled into this build, in the order the bench shows them.

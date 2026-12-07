@@ -6,7 +6,7 @@ use std::sync::Mutex;
 use rubberband::{Options, Stretcher};
 
 use crate::clip::{AudioClip, fit_frames};
-use crate::engines::{EngineError, Latency, TimeStretchEngine};
+use crate::engines::{EngineError, Latency, PitchStage, RenderOptions, TimeStretchEngine};
 
 #[derive(Default)]
 pub struct RubberBandEngine {
@@ -29,19 +29,47 @@ impl TimeStretchEngine for RubberBandEngine {
     }
 
     fn render(&mut self, input: &AudioClip, speed: f64) -> Result<AudioClip, EngineError> {
+        self.render_pitched(input, speed, RenderOptions::default())
+    }
+
+    fn pitch_stage(&self) -> PitchStage {
+        PitchStage::PitchWithFormants
+    }
+
+    fn render_with(
+        &mut self,
+        input: &AudioClip,
+        speed: f64,
+        options: RenderOptions,
+    ) -> Result<AudioClip, EngineError> {
+        self.render_pitched(input, speed, options)
+    }
+}
+
+impl RubberBandEngine {
+    fn render_pitched(
+        &mut self,
+        input: &AudioClip,
+        speed: f64,
+        options: RenderOptions,
+    ) -> Result<AudioClip, EngineError> {
         let channels = input.channels();
         if channels == 0 {
             return Err(EngineError::Unsupported("empty clip".into()));
         }
         // R3 real-time: the engine the app would ship, and the only mode that accepts a ratio
         // without a study pass.
-        let options = Options::PROCESS_REALTIME | Options::ENGINE_FINER;
+        let mut flags = Options::PROCESS_REALTIME | Options::ENGINE_FINER;
+        if options.preserve_formants {
+            // Rubber Band decides formant behaviour at construction, not per ratio.
+            flags |= Options::FORMANT_PRESERVED;
+        }
         let mut stretcher = Stretcher::new(
             input.sample_rate,
             channels as u32,
-            options,
+            flags,
             1.0 / speed, // time ratio is a duration ratio
-            1.0,
+            pitch_scale(options.semitones),
         );
         stretcher.set_max_process_size(BLOCK as u32);
         let latency = Latency {
@@ -111,4 +139,9 @@ impl TimeStretchEngine for RubberBandEngine {
             expected,
         ))
     }
+}
+
+/// A semitone shift as the frequency ratio Rubber Band wants.
+fn pitch_scale(semitones: f32) -> f64 {
+    2f64.powf(semitones as f64 / 12.0)
 }

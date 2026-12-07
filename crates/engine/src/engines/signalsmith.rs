@@ -3,7 +3,7 @@
 use std::sync::Mutex;
 
 use crate::clip::{AudioClip, fit_frames};
-use crate::engines::{EngineError, Latency, TimeStretchEngine};
+use crate::engines::{EngineError, Latency, PitchStage, RenderOptions, TimeStretchEngine};
 
 #[derive(Default)]
 pub struct SignalsmithEngine {
@@ -24,12 +24,45 @@ impl TimeStretchEngine for SignalsmithEngine {
     }
 
     fn render(&mut self, input: &AudioClip, speed: f64) -> Result<AudioClip, EngineError> {
+        self.render_pitched(input, speed, RenderOptions::default())
+    }
+
+    fn pitch_stage(&self) -> PitchStage {
+        PitchStage::PitchWithFormants
+    }
+
+    fn render_with(
+        &mut self,
+        input: &AudioClip,
+        speed: f64,
+        options: RenderOptions,
+    ) -> Result<AudioClip, EngineError> {
+        self.render_pitched(input, speed, options)
+    }
+}
+
+impl SignalsmithEngine {
+    fn render_pitched(
+        &mut self,
+        input: &AudioClip,
+        speed: f64,
+        options: RenderOptions,
+    ) -> Result<AudioClip, EngineError> {
         let channels = input.channels();
         if channels == 0 {
             return Err(EngineError::Unsupported("empty clip".into()));
         }
         let mut stretch =
             signalsmith_stretch::Stretch::preset_default(channels as u32, input.sample_rate);
+        if options.semitones != 0.0 {
+            // The stretch ratio stays the input/output length ratio below; the transpose factor
+            // only moves the frequency axis.
+            stretch.set_transpose_factor_semitones(options.semitones, None);
+            // `compensate_pitch` is what holds the spectral envelope while transposing. Without a
+            // transposition the call would be a no-op, so it is skipped to keep the plain path
+            // byte-identical to the bench's existing numbers.
+            stretch.set_formant_factor(1.0, options.preserve_formants);
+        }
         let latency = Latency {
             input_frames: stretch.input_latency() as u32,
             output_frames: stretch.output_latency() as u32,

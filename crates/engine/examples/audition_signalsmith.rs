@@ -16,14 +16,16 @@
 
 use std::path::{Path, PathBuf};
 
+#[path = "support/wav.rs"]
+mod wav;
+
 use anyhow::{Context, bail};
 use engine::metrics::warble;
+use wav::{slugify, write_wav};
 use engine::{AudioClip, TimeStretchEngine, available_engines, decode, synth};
 
 const ENGINE: &str = "Signalsmith";
 const EXCERPT_S: f64 = 8.0;
-/// -1 dBFS, applied to every file including the references.
-const TARGET_PEAK: f32 = 0.891;
 
 /// One written file, for the index sheet.
 struct Entry {
@@ -201,68 +203,6 @@ fn write(
         what,
         listen: listen.to_string(),
     });
-    Ok(())
-}
-
-fn slugify(name: &str) -> String {
-    let mut slug = String::new();
-    let mut last_dash = true;
-    for ch in name.chars() {
-        if ch.is_ascii_alphanumeric() {
-            slug.push(ch.to_ascii_lowercase());
-            last_dash = false;
-        } else if !last_dash {
-            slug.push('-');
-            last_dash = true;
-        }
-    }
-    slug.trim_matches('-').chars().take(40).collect()
-}
-
-/// Peak-normalise to `TARGET_PEAK` so every file plays at the same level, then write 24-bit PCM.
-fn write_wav(path: &Path, clip: &AudioClip) -> anyhow::Result<()> {
-    let mut clip = clip.clone();
-    let peak = clip.peak();
-    if peak > 1e-6 {
-        clip.normalize_peak(TARGET_PEAK);
-    }
-    let channels = clip.channels().clamp(1, 2) as u16;
-    let frames = clip.frames();
-    let rate = clip.sample_rate;
-    let bytes_per_sample = 3u16;
-    let block_align = channels * bytes_per_sample;
-    let data_len = frames as u32 * block_align as u32;
-
-    let mut bytes: Vec<u8> = Vec::with_capacity(44 + data_len as usize);
-    bytes.extend_from_slice(b"RIFF");
-    bytes.extend_from_slice(&(36 + data_len).to_le_bytes());
-    bytes.extend_from_slice(b"WAVEfmt ");
-    bytes.extend_from_slice(&16u32.to_le_bytes());
-    bytes.extend_from_slice(&1u16.to_le_bytes()); // PCM
-    bytes.extend_from_slice(&channels.to_le_bytes());
-    bytes.extend_from_slice(&rate.to_le_bytes());
-    bytes.extend_from_slice(&(rate * block_align as u32).to_le_bytes());
-    bytes.extend_from_slice(&block_align.to_le_bytes());
-    bytes.extend_from_slice(&(bytes_per_sample * 8).to_le_bytes());
-    bytes.extend_from_slice(b"data");
-    bytes.extend_from_slice(&data_len.to_le_bytes());
-
-    for frame in 0..frames {
-        for ch in 0..channels as usize {
-            let sample = clip
-                .data
-                .get(ch)
-                .and_then(|channel| channel.get(frame))
-                .copied()
-                .unwrap_or(0.0)
-                .clamp(-1.0, 1.0);
-            let scaled = (sample * 8_388_607.0).round() as i32;
-            let le = scaled.to_le_bytes();
-            bytes.extend_from_slice(&le[..3]);
-        }
-    }
-
-    std::fs::write(path, bytes).with_context(|| format!("writing {}", path.display()))?;
     Ok(())
 }
 

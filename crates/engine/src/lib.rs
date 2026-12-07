@@ -12,5 +12,8 @@ pub mod resample;
 pub mod synth;
 
 pub use clip::{AudioClip, fit_frames};
-pub use engines::{EngineError, Latency, TimeStretchEngine, available_engines, known_engines};
+pub use engines::{
+    EngineError, Latency, PitchStage, RenderOptions, TimeStretchEngine, available_engines,
+    known_engines,
+};
 pub use metrics::{Metric, MetricVector, RenderMeasurement, measure, measure_render};
