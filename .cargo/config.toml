@@ -1,0 +1,5 @@
+[build]
+# Under the shared cache root, one directory per application: the checkouts of
+# this repo share it, `cargo clean` stays scoped to it, and no other project
+# inherits or wipes it.
+build-dir = "/home/cbenz/.cache/cargo-build/transcribe-app"
