@@ -178,6 +178,27 @@ large effect on a voice, whose identity lives in narrow peaks; on a piano, whose
 it is nearly a no-op. Which is another point in timestretch's favour rather than against it: the
 engine that has no formant stage was preferred.
 
+**Rubber Band's stereo field is the artefact the ear named "vibrating, falsely spatialised".**
+The bench drives it with Rubber Band's default `CHANNELS_APART` option, and the crate documents
+that mode as "a more diffuse stereo image, an unnatural increase in width… mono mixes from stereo
+can sound phasy". Measured on the stretch set (side/mid energy and L/R correlation, over the 12 s
+window):
+
+| | side/mid | L/R correlation |
+|---|---|---|
+| source | −7.0 dB | 0.665 |
+| Signalsmith, `0.25x` | −7.0 dB | 0.665 |
+| timestretch, `0.25x` | −7.0 dB | 0.668 |
+| Rubber Band, `0.25x`, channels apart (the bench's mode) | **−2.0 dB** | **0.227** |
+| Rubber Band, `0.25x`, channels together | −7.0 dB | 0.668 |
+
+At `0.1x` one window reaches +0.4 dB side/mid — the difference channel louder than the sum. That is
+a six-decibel decorrelation introduced by the stretcher, and it reads as air and width, not as a
+brighter spectrum: Rubber Band's spectral centroid is in fact *lower* than the other two at every
+factor. The effect is a one-flag artefact, which also means every Rubber Band number in this report,
+and both ear verdicts, describe the channels-apart mode and not the engine's ceiling. With
+channels together it returns to the source's own stereo image.
+
 Measured beside the verdict, and not audible in it: timestretch and Rubber Band transpose a 220 Hz
 tone exactly (0.0 cents of static error at `−3`, `+2` and `+5`); Signalsmith is 7.2 cents sharp at
 `+2` and within a cent at the others. The formant toggle is bit-identical at zero transposition on

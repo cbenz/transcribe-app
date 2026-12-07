@@ -24,7 +24,15 @@ preferences.** Nothing about the licence or the distribution changes.
 
 **Rubber Band stays out of the v1 set and in the bench**, behind the `rubberband` cargo feature,
 off by default. It came second by ear on every excerpt, and second place does not buy a
-GPL-2.0-or-later obligation on the whole binary while the first place is MIT.
+GPL-2.0-or-later obligation on the whole binary while the first place is MIT. The ear also rejected
+its character outright: a bright, "falsely spatialised, vibrating" sound that timestretch does not
+have. That is measurable — the bench drives it with Rubber Band's default `CHANNELS_APART`, and its
+output decorrelates the two channels by six decibels (side/mid −2.3 dB against the source's −7.0,
+L/R correlation 0.26 against 0.67) where Signalsmith and timestretch leave the source's image
+untouched. The crate's own documentation calls that mode an "unnatural increase in width" with a
+loss of mono compatibility. The numbers in the bench report therefore describe the channels-apart
+mode, not the engine's ceiling, and any return of Rubber Band starts by re-auditioning it with
+`CHANNELS_TOGETHER`.
 
 **Formant preservation is engaged where an engine has a stage, not exposed as a preference.**
 Of the shipped engines only Signalsmith has one. The setting is not worth a switch because the ear
