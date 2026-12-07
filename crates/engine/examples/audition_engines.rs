@@ -254,17 +254,22 @@ fn pitch_sections(
     for semitones in PITCH_SEMITONES {
         let mut section = Section {
             title: format!("{semitones:+} semitones at 1.0x — {stem}, from {start:.1} s"),
-            isolates: "the engine's pitch stage. Formants following the shift sound like a tape sped up; formants held sound like a piano transposed.".to_string(),
+            isolates: "the engine's pitch stage. Formants following the shift sound like a tape sped up; formants held sound like a piano transposed. Only the engines with a formant stage have a held variant.".to_string(),
             files: Vec::new(),
         };
         for (name, stage) in engines {
             let rendered = render(name, clip, 1.0, RenderOptions::pitch(semitones, false))?;
             let file_slug = format!("{slug}-{}-sm-{}", slugify(name), semitag(semitones));
+            let formant = if *stage == PitchStage::PitchWithFormants {
+                "engine default formants"
+            } else {
+                "no formant stage: this is its only file"
+            };
             set.add(
                 &mut section,
                 &file_slug,
                 &rendered,
-                format!("{name}, {semitones:+} semitones, engine default formants"),
+                format!("{name}, {semitones:+} semitones, {formant}"),
             )?;
             if *stage == PitchStage::PitchWithFormants {
                 let held = render(name, clip, 1.0, RenderOptions::pitch(semitones, true))?;
