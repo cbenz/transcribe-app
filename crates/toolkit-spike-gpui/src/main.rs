@@ -11,6 +11,11 @@
 //! cargo run --release -p toolkit-spike-gpui -- piece.mp3     # any file symphonia reads
 //! ```
 
+// A spike keeps accessors its tests and its knobs never call from the binary, and it includes
+// `waveform-prototype`'s modules as they are. Silencing dead code here keeps the compiler's
+// warnings pointing at the code that is meant to run.
+#![allow(dead_code)]
+
 mod bench;
 mod canvas;
 mod palette;

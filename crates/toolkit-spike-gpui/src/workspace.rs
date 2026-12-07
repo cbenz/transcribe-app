@@ -72,7 +72,12 @@ const DEFAULT_KEYMAP: &str = r#"{
   "right": "waveform::SeekForward",
   "secondary-k": "waveform::TogglePalette",
   "secondary-2": "waveform::PanelRight",
-  "secondary-0": "waveform::PanelOff"
+  "secondary-0": "waveform::PanelOff",
+  "delete": "waveform::DeleteMark",
+  "secondary-z": "waveform::Undo",
+  "secondary-shift-z": "waveform::Redo",
+  "secondary-tab": "waveform::CycleLayer",
+  "secondary-shift-tab": "waveform::CycleLayerBack"
 }
 "#;
 
@@ -245,7 +250,7 @@ impl BasePanel for DocPanel {
 }
 
 impl Panel for DocPanel {
-    fn title(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn title(&mut self, _: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         self.view.name()
     }
 }
@@ -714,7 +719,7 @@ impl Workspace {
 
     /// The command list. Every item carries the same `Action` the keymap binds, so the palette
     /// and the keyboard cannot drift apart — which is the property #5 asked for.
-    fn commands(&self, cx: &mut Context<Self>) -> Vec<CommandItem> {
+    fn commands(&self, _cx: &mut Context<Self>) -> Vec<CommandItem> {
         use crate::view::{
             CycleLayer, DeleteMark, Fit, Isolate, NextTheme, PanelOff, PanelRight, Redo,
             SeekBack, SeekForward, TogglePlayhead, Undo, ZoomIn, ZoomOut, ZoomSelection,
@@ -739,7 +744,7 @@ impl Workspace {
         ]
     }
 
-    fn palette_overlay(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn palette_overlay(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         if !self.palette_open {
             return None;
         }
@@ -872,6 +877,9 @@ impl Workspace {
 }
 
 impl Render for Workspace {
+    // See `WaveformView::render`: `AnyElement` unifies the early returns, at the cost of a boxed
+    // frame root and a refined signature.
+    #[allow(refining_impl_trait)]
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let footer = {
             let spike = self.spike.read(cx);

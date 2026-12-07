@@ -5,14 +5,7 @@
 use std::rc::Rc;
 use std::time::Duration;
 
-use gpui_kit::component::{
-    ActiveTheme as _,
-    Sizable as _,
-    button::Button,
-    menu::ContextMenuExt as _,
-    slider::{Slider, SliderState},
-    switch::Switch,
-};
+use gpui_kit::component::{ActiveTheme as _, menu::ContextMenuExt as _, slider::SliderState};
 use gpui_kit::*;
 
 use crate::canvas::{self, ViewState, MINIMAP_WIDTH};
@@ -23,10 +16,10 @@ use crate::palette::ThemePreset;
 use crate::peaks::Peaks;
 use crate::scroll::{Scroll, ScrollModel};
 
-/// The commands of the screen, as GPUI wants them: a unit struct per command, dispatchable by
-/// key binding, by the command palette, by a menu item — one table, the way #5 asked.
-/// Whether #5's settings file survives is the question; the answer starts here, because
-/// `KeyBinding::new` takes an action value, not a name.
+// The commands of the screen, as GPUI wants them: a unit struct per command, dispatchable by
+// key binding, by the command palette, by a menu item — one table, the way #5 asked.
+// Whether #5's settings file survives is the question; the answer starts here, because
+// `KeyBinding::new` takes an action value, not a name.
 actions!(
     waveform,
     [
@@ -1016,6 +1009,9 @@ impl WaveformView {
 }
 
 impl Render for WaveformView {
+    // `AnyElement` unifies the early returns below; the trait declares `impl IntoElement`, so the
+    // signature refines it and the frame root is boxed. Accepted here, and worth knowing.
+    #[allow(refining_impl_trait)]
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         RENDERS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         if self.empty {
