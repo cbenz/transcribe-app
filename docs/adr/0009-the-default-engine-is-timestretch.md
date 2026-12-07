@@ -50,6 +50,13 @@ exactly (0.0 cents of static error at `−3`, `+2` and `+5`), where Signalsmith 
 `+2`. And the formant toggle is bit-identical at zero transposition on both engines that have one,
 which is why it belongs to the pitch stage and not to the stretch.
 
+**timestretch has no hidden formant stage.** The ear ranked it first on transposition, so it was
+worth asking whether it holds the envelope without saying so. A harmonic stack shaped by a fixed
+Gaussian envelope, read as the centre of its strongest 1/6-octave band: at `+5` semitones the
+envelope goes from 898 Hz to 1165 Hz through timestretch — the same move as Signalsmith and Rubber
+Band with preservation off (1165 Hz) and clearly unlike either with it on (898 and 872 Hz). Its
+cleanliness at pitch shifts comes from shifting the envelope cleanly, not from holding it.
+
 ## What this does not decide
 
 - **Whether v1 promises `0.1x`.** The ear places timestretch first there, and the artefact at that
