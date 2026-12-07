@@ -141,3 +141,11 @@ _Avoid_: command, transaction, changeset
 **Engine**:
 The time-stretch implementation the player runs, chosen in the preferences, one at a time. It changes how the recording sounds when slowed or transposed, never what the project contains.
 _Avoid_: algorithm, stretcher, backend, DSP
+
+**Playback rate**:
+How fast the recording plays back, as a ratio of its recorded tempo: `1.0` is as recorded, `0.5` is half speed, and a larger number is faster. It is the stored truth of speed, and the tempo in the user's ears is that ratio applied to the tempo the structure derives. Whether it is shown as a ratio, a percentage or beats per minute is reading comfort, never stored.
+_Avoid_: speed, factor, stretch ratio, duration ratio, tempo
+
+**Transport**:
+The set of controls that move playback — play, seek, the playback rate, the loop — and the bar that holds them. It commands the player and holds no document state.
+_Avoid_: player bar, control bar, timeline, toolbar
