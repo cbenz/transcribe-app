@@ -274,7 +274,7 @@ fn pitch_sections(
             if *stage == PitchStage::PitchWithFormants {
                 let held = render(name, clip, 1.0, RenderOptions::pitch(semitones, true))?;
                 let file_slug = format!(
-                    "{slug}-{}-sm{}-formants-held",
+                    "{slug}-{}-sm-{}-formants-held",
                     slugify(name),
                     semitag(semitones)
                 );
@@ -373,7 +373,7 @@ fn index_sheet(mode: &str, sections: &[Section], pitch_table: Option<&str>) -> S
          For [issue 13](https://github.com/cbenz/transcribe-app/issues/13). Every file is 24-bit PCM \
          at the source rate, peak-normalised to −1 dBFS so a pair differs only in the setting under \
          test. Headphones, one section at a time; each section says what it isolates.\n\n\
-         The measurement side of this engine is already in `BENCH-REPORT.md`. Nothing here should be \
+         The measurement side of this engine is already in `crates/stretch-bench/BENCH-REPORT.md`. Nothing here should be \
          read as a number: the point is the verdict, and the numbers are what the verdict corrects.\n"
     );
     if let Some(table) = pitch_table {
