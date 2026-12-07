@@ -74,5 +74,6 @@ cleanliness at pitch shifts comes from shifting the envelope cleanly, not from h
   `TimeStretchEngine::render_with`, with `pitch_stage()` saying whether an engine can hold
   formants. The app's `Player` seam takes the same two flags, which is what
   [ADR-0006](0006-no-third-party-type-crosses-the-player-seam.md) means by owning the seam.
-- The bench keeps its four engines and its numbers, and `BENCH-REPORT.md` now records where those
-  numbers disagreed with the ear instead of ranking on them.
+- The bench keeps its four engines and its numbers, and
+  `crates/stretch-bench/BENCH-REPORT.md` now records where those numbers disagreed with the ear
+  instead of ranking on them.
