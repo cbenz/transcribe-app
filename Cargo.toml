@@ -12,5 +12,8 @@ version = "0.1.0"
 edition = "2024"
 license = "MIT"
 
-[profile.release]
-debug = 1
+[profile.dev]
+# No DWARF. A panic still names its own source location, and a backtrace keeps
+# function names; what is lost is the file and line of the frames below it. Put
+# `debug = 1` back when a stack trace has to point at them.
+debug = false
