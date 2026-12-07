@@ -1,5 +1,9 @@
 # The player ships more than one time-stretch engine
 
+*Amended by [ADR-0009](0009-the-default-engine-is-timestretch.md): the set and the licence
+conclusion stand; the default engine, Rubber Band's place and formant preservation were settled by
+the ear verdict ADR-0005 left open.*
+
 The app slows a recording down to 0.1x to be transcribed, and the desktop bench measured four
 engines at that factor: none of them dominates. Signalsmith keeps every attack and costs a third
 of Rubber Band's CPU but wobbles the bass by 12.5 dB at 0.1x; timestretch is the least grainy and

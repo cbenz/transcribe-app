@@ -13,9 +13,12 @@ Material: `Erroll Garner - Like It Is.m4a`, 44.1 kHz stereo, three 8 s windows (
 100 s — RMS −17.8/−16.7/−16.8 dBFS, spectral centroid 389/381/450 Hz, dense stride piano). Numbers below are means over the three windows, at the file's own 44.1 kHz (the report does not
 resample).
 
-**This is not a listening test.** The agent that built the bench cannot hear; the ear verdict the
-ticket asks for belongs to the author. What follows is what the named vector and the CPU/latency
-measurements say, with the artefacts each number is supposed to name.
+**This is not a listening test.** The agent that built the bench cannot hear; the ear verdict
+belongs to the author. What follows is what the named vector and the CPU/latency measurements say,
+with the artefacts each number is supposed to name. The verdict was taken on 2026-12-06 with
+file-based listening sets ([#13](https://github.com/cbenz/transcribe-app/issues/13)) and is
+recorded in [the ear verdict](#ear-verdict-2026-12-06) below; where the two disagree, the ear wins
+and [ADR-0009](docs/adr/0009-the-default-engine-is-timestretch.md) carries the decision.
 
 ## What compiles and runs
 
@@ -141,10 +144,42 @@ No engine dominates the vector, which is the point of not reducing it to a score
   Signalsmith, Rubber Band, timestretch.** The vector cannot say whether 12.5 dB of 3.6 Hz bass
   wobble is worse than 3.3 dB of lost attack level on stride piano.
 
-Licence aside, Signalsmith is the recommendation the evidence supports, with one named risk at
-0.1x (bass wobble). If that risk is audible, the MIT fallback is `timestretch` (attack placement
-is its own, smaller risk), and Rubber Band R3 would need the GPL decision and a transient
-regression accepted.
+Licence aside, Signalsmith is the recommendation this vector supports, with one named risk at
+0.1x (bass wobble). **The ear did not agree**: it ranked timestretch first, Rubber Band second and
+Signalsmith last on every window and factor, and the artefact it heard is not in the vector at all
+(see below). The vector's attack columns rank the engines in the opposite order to the ear, so
+nothing in this section should be read as a ranking now.
+
+## Ear verdict (2026-12-06)
+
+Taken by the author on file-based listening sets (`crates/engine/examples/audition_engines.rs`):
+four-second windows at 12 s, 45 s and 100 s at `0.5x`, `0.25x` and `0.1x` for Signalsmith,
+timestretch and Rubber Band R3, and eight-second windows transposed by `−3`, `+2` and `+5`
+semitones through each engine's own pitch stage, with a formants-held variant where one exists.
+Every pair shared the excerpt, the start sample and the level.
+
+**Stretch.** The order is the same on every excerpt and every factor: **timestretch, then Rubber
+Band R3, then Signalsmith.** Signalsmith is the one that sounds like harps — attacks read as
+plucked rather than struck. [`attack_kept`](#01x) ranks them the other way round (Signalsmith
+1.00, timestretch 0.62 at `0.1x`), so the column measures whether an attack is *in place*, not
+whether it is *sharp*; a phase vocoder can leave every attack at its timecode and still turn each
+one into a pluck. Nothing in the vector measures rise time, which is the quantity the ear is
+reacting to.
+
+**Pitch.** timestretch alone — it has no formant stage — is very good and among the clearest at
+every transposition. Rubber Band with formants held is very good too. Signalsmith with formants
+held is better than without, and still behind both. The author hears formant preservation as
+keeping the **attacks** clearer rather than the timbre more faithful, which is consistent with a
+downward shift dulling the hammer's high-frequency energy unless the envelope is held.
+
+Measured beside the verdict, and not audible in it: timestretch and Rubber Band transpose a 220 Hz
+tone exactly (0.0 cents of static error at `−3`, `+2` and `+5`); Signalsmith is 7.2 cents sharp at
+`+2` and within a cent at the others. The formant toggle is bit-identical at zero transposition on
+both engines that have one, so it acts on the pitch stage only.
+
+Consequences in [ADR-0009](docs/adr/0009-the-default-engine-is-timestretch.md): the default engine
+is timestretch, the set stays Signalsmith plus timestretch, Rubber Band stays out of v1, and
+formants are engaged where an engine has a stage rather than exposed as a preference.
 
 ## What does not work, and what is shaky
 
@@ -157,7 +192,10 @@ regression accepted.
 - **`attack_kept` conflates displaced and lost attacks** (±150 ms tolerance) and depends on onset
   detection in the output. Rubber Band's 0.1x output is smooth enough that the flux detector sees
   few onsets; the envelope fallback was added for that, but a score of 0.81 still means "some
-  attacks are not where they should be", not necessarily "gone".
+  attacks are not where they should be", not necessarily "gone". The ear verdict showed the larger
+  gap: **the column does not measure attack sharpness at all**, and it ranked the engines in the
+  opposite order to the ear. An attack rise-time measure was implemented and dropped as unstable;
+  the verdict says something of that shape is what the bench was missing.
 - **One modulation band choice.** 0.5–16 Hz is a hypothesis from the research note; the data shows
   every engine's excess there at 0.1x, but whether 3 Hz wobble is worse than 12 Hz flutter is for
   the ear.
