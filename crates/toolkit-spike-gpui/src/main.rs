@@ -20,6 +20,7 @@ mod workspace;
 
 #[path = "../../waveform-prototype/src/layout.rs"]
 mod layout;
+mod marks;
 mod model;
 #[path = "../../waveform-prototype/src/peaks.rs"]
 mod peaks;
@@ -28,6 +29,8 @@ mod peaks;
 mod disqualifiers;
 #[cfg(test)]
 mod shell_tests;
+#[cfg(test)]
+mod mark_gestures;
 #[cfg(test)]
 mod shared;
 

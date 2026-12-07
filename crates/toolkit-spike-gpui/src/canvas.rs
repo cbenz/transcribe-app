@@ -11,6 +11,7 @@ use std::rc::Rc;
 use gpui_kit::*;
 
 use crate::layout::{self, Line};
+use crate::marks::{Document, Target};
 use crate::model::{self, Session};
 use crate::palette::{Color32, Palette, rgba};
 use crate::peaks::Peaks;
@@ -29,7 +30,12 @@ pub const MINIMAP_WIDTH: f32 = 52.0;
 pub struct ViewState {
     pub peaks: Rc<Peaks>,
     pub structure: Rc<model::Structure>,
-    pub layers: Rc<Vec<model::Layer>>,
+    /// The marks, as the user edits them.
+    pub document: Rc<Document>,
+    /// The mark the pointer last picked, drawn with a ring.
+    pub selected: Option<Target>,
+    /// A layer shown alone (`only`): every other layer keeps its own visibility but is not drawn.
+    pub only: Option<usize>,
     pub session: Session,
     pub lines: Rc<Vec<Line>>,
     pub zoom: f32,
@@ -273,13 +279,22 @@ pub fn build(state: &ViewState, origin: Point<Pixels>, width: f32, height: f32) 
         }
 
         // 4. The marks: a bead on the line with a hairline under it, the bead cased so it reads on
-        //    a saturated block.
-        for layer in state.layers.iter().filter(|layer| layer.visible) {
-            for &t in &layer.marks {
-                if t < line.start || t >= line.end {
+        //    a saturated block. The selected one carries a ring, drawn outside the bead so it is
+        //    visible on a part colour as well as on the surface.
+        for (layer_index, layer) in state.document.layers.iter().enumerate() {
+            if !layer.visible || state.only.is_some_and(|only| only != layer_index) {
+                continue;
+            }
+            for mark in &layer.marks {
+                if mark.time < line.start || mark.time >= line.end {
                     continue;
                 }
-                let x = gutter + layout::time_to_x(t, line, zoom);
+                let selected = state.selected
+                    == Some(Target {
+                        layer: layer_index,
+                        mark: mark.id,
+                    });
+                let x = gutter + layout::time_to_x(mark.time, line, zoom);
                 scene.rect(
                     x - 0.75,
                     card_top + 4.0,
@@ -296,6 +311,17 @@ pub fn build(state: &ViewState, origin: Point<Pixels>, width: f32, height: f32) 
                     alpha_mix(layer.color, palette.surface, 0.55),
                 );
                 scene.rounded(x - 2.5, card_top + 2.5, 5.0, 5.0, 2.5, layer.color);
+                if selected {
+                    // A ring plus a hairline either side of the bead: two marks a pixel apart at
+                    // fit zoom are otherwise impossible to tell apart.
+                    scene.stroke_rect(
+                        x - 6.5,
+                        card_top - 1.5,
+                        13.0,
+                        13.0,
+                        palette.playhead,
+                    );
+                }
             }
         }
 

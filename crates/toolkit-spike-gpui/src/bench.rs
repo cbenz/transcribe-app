@@ -9,6 +9,7 @@ use gpui_kit::*;
 
 use crate::canvas::{self, ViewState};
 use crate::layout::{self, Breaker};
+use crate::marks::Document;
 use crate::model::{self, Session};
 use crate::palette::ThemePreset;
 use crate::peaks::Peaks;
@@ -16,7 +17,7 @@ use crate::peaks::Peaks;
 pub fn run(peaks: Peaks) {
     let duration = peaks.duration;
     let structure = Rc::new(model::demo_structure(duration, 7));
-    let layers = Rc::new(model::demo_layers(&structure, duration, 7));
+    let document = Rc::new(Document::demo(&model::demo_layers(&structure, duration, 7)));
     let peaks = Rc::new(peaks);
 
     let width = 1440.0 - canvas::MINIMAP_WIDTH;
@@ -41,7 +42,9 @@ pub fn run(peaks: Peaks) {
         let state = ViewState {
             peaks: peaks.clone(),
             structure: structure.clone(),
-            layers: layers.clone(),
+            document: document.clone(),
+            selected: None,
+            only: None,
             session: Session {
                 playhead: duration * 0.4,
                 selection: Some((duration * 0.3, duration * 0.6)),
