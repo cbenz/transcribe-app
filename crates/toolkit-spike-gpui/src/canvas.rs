@@ -11,7 +11,7 @@ use std::rc::Rc;
 use gpui_kit::*;
 
 use crate::layout::{self, Line};
-use crate::marks::{Document, Target};
+use crate::marks::{self, Document, Target};
 use crate::model::{self, Session};
 use crate::palette::{Color32, Palette, rgba};
 use crate::peaks::Peaks;
@@ -182,6 +182,13 @@ pub fn build(state: &ViewState, origin: Point<Pixels>, width: f32, height: f32) 
 
     for index in first..last {
         let line = &state.lines[index];
+        // The row above, when it is on screen: only then is the time they share a break the mark
+        // belongs to the earlier one.
+        let previous_end = if index > first {
+            Some(state.lines[index - 1].end)
+        } else {
+            None
+        };
         let top = index as f32 * line_height - state.scroll;
         let card_top = top + 1.0;
         let card_bottom = top + line_height - GAP;
@@ -279,14 +286,16 @@ pub fn build(state: &ViewState, origin: Point<Pixels>, width: f32, height: f32) 
         }
 
         // 4. The marks: a bead on the line with a hairline under it, the bead cased so it reads on
-        //    a saturated block. The selected one carries a ring, drawn outside the bead so it is
-        //    visible on a part colour as well as on the surface.
+        //    a saturated block. The selected one carries a thicker ring in the layer's own colour,
+        //    not a white square around it: the author rejected the square, and a ring that keeps
+        //    the hue still reads on a part colour (#11).
         for (layer_index, layer) in state.document.layers.iter().enumerate() {
             if !layer.visible || state.only.is_some_and(|only| only != layer_index) {
                 continue;
             }
             for mark in &layer.marks {
-                if mark.time < line.start || mark.time >= line.end {
+                let continued = previous_end == Some(line.start);
+                if !marks::on_line(line.start, line.end, continued, mark.time) {
                     continue;
                 }
                 let selected = state.selected
@@ -302,6 +311,27 @@ pub fn build(state: &ViewState, origin: Point<Pixels>, width: f32, height: f32) 
                     card_bottom - card_top - 3.0,
                     alpha_mix(layer.color, palette.surface, 0.45),
                 );
+                if selected {
+                    // Two rings, drawn before the bead: the outer one is the mark's colour and the
+                    // inner one is the casing, which leaves a thick coloured stroke around the
+                    // bead without changing its fill.
+                    scene.rounded(
+                        x - 7.0,
+                        card_top - 2.0,
+                        14.0,
+                        14.0,
+                        7.0,
+                        layer.color,
+                    );
+                    scene.rounded(
+                        x - 5.0,
+                        card_top,
+                        10.0,
+                        10.0,
+                        5.0,
+                        alpha_mix(layer.color, palette.surface, 0.55),
+                    );
+                }
                 scene.rounded(
                     x - 3.5,
                     card_top + 1.5,
@@ -311,17 +341,6 @@ pub fn build(state: &ViewState, origin: Point<Pixels>, width: f32, height: f32) 
                     alpha_mix(layer.color, palette.surface, 0.55),
                 );
                 scene.rounded(x - 2.5, card_top + 2.5, 5.0, 5.0, 2.5, layer.color);
-                if selected {
-                    // A ring plus a hairline either side of the bead: two marks a pixel apart at
-                    // fit zoom are otherwise impossible to tell apart.
-                    scene.stroke_rect(
-                        x - 6.5,
-                        card_top - 1.5,
-                        13.0,
-                        13.0,
-                        palette.playhead,
-                    );
-                }
             }
         }
 

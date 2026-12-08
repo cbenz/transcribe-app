@@ -75,7 +75,7 @@ fn a_docked_layout_survives_a_relaunch(cx: &mut TestAppContext) {
     assert_eq!(reread, first, "a layout must round-trip through JSON");
 
     let names = panel_names(&json);
-    for expected in ["Waveform", "Structure", "Marks"] {
+    for expected in ["Waveform", "Document"] {
         assert!(
             names.iter().any(|name| name == expected),
             "{expected} missing from {names:?}"
