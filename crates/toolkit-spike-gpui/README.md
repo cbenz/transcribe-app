@@ -49,9 +49,9 @@ and relaunch
 | `c` | `waveform::CenterPlayhead` |
 | `delete` | `waveform::DeleteMark` |
 | `secondary-z`, `secondary-shift-z` | `waveform::Undo`, `waveform::Redo` |
-| `escape` | drops the selection and any open row editor (listener, not a command) |
+| `escape` | drops the selection and any open field (listener, not a command) |
 
-`waveform::EditMark` is bound to no key: it is the context menu's `Properties`.
+`waveform::ShowInPanel` is bound to no key: it is the context menu's `Show in panel`.
 
 An existing `.spike/keymap.json` is not rewritten: delete it to pick up the bindings added by a
 later build. The one written before #11's pass lacks `m`, `c` and the undo pair, which is why
@@ -70,25 +70,33 @@ answered; this build carries the answers, not the comparison, so the six switche
 
 | Question | Answer |
 |---|---|
-| how a mark is placed | `m` at the playhead, and nothing else: no `alt+click`, no placing click |
+| how a mark is placed | `m` at the playhead, and nothing else: no `alt+click`, no placing click, and no field opening on the way — a placement is mute |
 | what `m` does on a mark | it toggles: within 8 px of a bead it deletes it instead of stacking a second one |
-| what a mark snaps to | the playhead and the part edges, both, within 8 px |
+| what a mark snaps to | the playhead and the part edges, both, within 8 px — except the candidate a dragged mark was grabbed on |
 | what deletes a mark | `suppr`, and the right button's `Delete mark` on a mark |
-| how the layer being edited is chosen | the panel's layer tab: it filters the list, shows the layer alone and arms it |
-| where the label is entered | the panel: pencil or double click on the row, `enter` commits |
+| how the layer being edited is chosen | the marks panel's layer tab: it filters the list, shows the layer alone and arms it |
+| where the label is entered | over the bead: a double click on the canvas opens the field there; `rename` in the panel opens one in the row; `enter` or leaving the field commits |
 | when a drag opens its undo step | at its first real move |
 
-**The panel is the editor.** The document panel is tabs: `All` (virtual — every layer's marks, no
-side effects), `Structure`, and one tab per layer. A layer tab arms that layer and shows it alone
-on the canvas; `All` brings every layer back. A row is its timecode as a seek button — which also
-scrolls the stack so the mark comes on screen — its label, a `✎` and a `×`. Clicking `✎`, double
-clicking the label, double clicking the bead, or the right button's `Properties` all open the same
-field, in the row; `enter` or leaving the field commits, one undo step per commit.
+**Two dock panels, not one.** `Structure` and `Marks` sit beside each other, the way `#8` placed
+them, and both use the same furniture: one row per thing, the timecode as a link at the right edge
+of the row, and the whole row clickable. `Marks` carries tabs — `All`, virtual and with no side
+effects, plus one per layer; a layer tab arms that layer and shows it alone on the canvas, `All`
+brings every layer back. A row is the label, `rename`, `×` and the timecode. `Structure` is one row
+per part occurrence, numbered, timecode at the right.
+
+**The label field opens where the click happened.** A double click on a bead puts the field over
+it, on the canvas; `rename` in the panel puts one in the row. One undo step per commit.
+
+**Finding a mark.** A mark is 7 px wide, so seeking to it is not the same as seeing it: a seek and
+the right button's `Show in panel` flash it — three rings that grow and fade over 1.4 s — and
+`Show in panel` selects the row as well.
 
 **On the canvas**, a press on a bead wins over the waveform: the bead gains a thicker ring in the
 layer's own colour, the mark drags, and the press ends any live range. A press on the empty
 waveform seeks *and* drops the selection, and `escape` drops it from the keyboard. The right button
-names only the bead under the pointer, so the menu does not open over empty canvas. `ctrl+z` undoes
+names only the bead under the pointer, so the menu does not open over empty canvas; its items are
+`Show in panel` and `Delete mark`, and `suppr` dismisses the menu it was opened from. `ctrl+z` undoes
 and `ctrl+shift+z` redoes the marks only, as document snapshots — the session (playhead, range,
 loop) is never undone.
 
@@ -174,6 +182,10 @@ Worth knowing before trusting a screenshot:
   part, where the author read it as vanished. `marks::on_line` decides it, and it takes a
   `continued` flag for the row that opens the visible stack: otherwise the mark disappears when the
   row it belongs to scrolls out of view.
+- **Half a bead on each side of a break.** A mark sitting on a part break is drawn as two half
+  discs, the left one at the right edge of the row that stops there and the right one at the left
+  edge of the row that picks up. Drawing it wholly on one row made a mark dragged onto a break look
+  like it had jumped into the neighbouring part.
 - **The bead's selection ring is two rounded quads, not a stroke.** The window paints quads and
   paths, and a hollow ring in the layer's own colour is an outer disc plus an inner disc in the
   casing colour. The white square the first pass drew is gone; the ring keeps the hue, which was
