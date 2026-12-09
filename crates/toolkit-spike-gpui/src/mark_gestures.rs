@@ -44,7 +44,7 @@ fn open(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<WaveformView>) {
                 ..Default::default()
             },
             cx,
-            |_, cx| cx.new(|cx| WaveformView::new(peaks::synthetic(60.0, 42), cx)),
+            |window, cx| cx.new(|cx| WaveformView::new(peaks::synthetic(60.0, 42), window, cx)),
         )
         .expect("open a test window");
         (handle.downcast::<Root>().expect("Base Root").into(), view)
@@ -62,6 +62,20 @@ impl Pointer {
                 position: at,
                 modifiers,
                 click_count: 1,
+                first_mouse: false,
+            }
+            .to_platform_input(),
+            cx,
+        );
+    }
+
+    fn double_down(window: &mut Window, cx: &mut App, at: Point<Pixels>) {
+        window.dispatch_event(
+            MouseDownEvent {
+                button: MouseButton::Left,
+                position: at,
+                modifiers: Modifiers::default(),
+                click_count: 2,
                 first_mouse: false,
             }
             .to_platform_input(),
@@ -403,6 +417,33 @@ fn c_centres_the_playhead(cx: &mut TestAppContext) {
     );
 }
 
+/// A double click on the bead opens the field over it, on the canvas, and `enter` commits: the
+/// author wanted the editor where the action happened, not in the far panel.
+#[gpui_kit::test]
+fn a_double_click_on_the_bead_opens_the_field_over_it(cx: &mut TestAppContext) {
+    let (handle, view) = open(cx);
+    cx.update_window(handle, |_, window, cx| window.render_frame(cx))
+        .unwrap();
+    let at = empty_spot(cx, handle, &view);
+    place_at_playhead(cx, handle, at);
+    let target = view.read_with(cx, |view, _| view.selected()).expect("selected");
+
+    cx.update_window(handle, |_, window, cx| {
+        Pointer::double_down(window, cx, at);
+        Pointer::up(window, cx, at);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    assert!(view.read_with(cx, |view, _| view.edit_on_canvas()), "the canvas owns the field");
+
+    view.update(cx, |view, _| view.commit_label(target, "the lick".to_owned()));
+    assert_eq!(view.read_with(cx, |view, _| view.editing()), None);
+    assert_eq!(
+        view.read_with(cx, |view, _| view.document().label_of(target).map(str::to_owned)),
+        Some("the lick".to_owned())
+    );
+}
+
 /// The panel's `+` and the row editor, without a window: the panel is the editor the ticket asked
 /// for, and its two edits go through the same document the canvas draws.
 #[gpui_kit::test]
@@ -467,7 +508,7 @@ fn the_marks_panel_as_a_picture() {
     let slot_in_window = slot.clone();
     let handle = cx
         .open_window(size(px(1024.0), px(640.0)), move |window, cx| {
-            let spike = cx.new(|cx| WaveformView::new(peaks::synthetic(60.0, 42), cx));
+            let spike = cx.new(|cx| WaveformView::new(peaks::synthetic(60.0, 42), window, cx));
             register_panels(&spike, cx);
             let (dock, _skin) = DockSkin::dock_area("marks-shot", Some(1), window, cx);
             let for_dock = spike.clone();
@@ -492,6 +533,8 @@ fn the_marks_panel_as_a_picture() {
         Pointer::down(window, cx, point(px(160.0), px(40.0)), Modifiers::default());
         Pointer::up(window, cx, point(px(160.0), px(40.0)));
         window.dispatch_action(Box::new(MarkToggle), cx);
+        Pointer::double_down(window, cx, point(px(160.0), px(40.0)));
+        Pointer::up(window, cx, point(px(160.0), px(40.0)));
         window.render_frame(cx);
     })
     .unwrap();

@@ -110,7 +110,7 @@ fn main() {
             gpui_kit::open_window(WindowOptions::default(), cx, move |window, cx| {
                 // `SPIKE_EMPTY=1` opens an empty view instead of the stack: it tells the idle cost
                 // of GPUI apart from the idle cost of this spike's own code.
-                let spike = cx.new(|cx| view::WaveformView::new(peaks, cx));
+                let spike = cx.new(|cx| view::WaveformView::new(peaks, window, cx));
                 cx.new(|cx| workspace::Workspace::new(spike, window, cx))
             })
             .expect("failed to open the window");

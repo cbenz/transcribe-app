@@ -41,7 +41,7 @@ fn open_dock(
             },
             cx,
             |window: &mut Window, cx: &mut gpui_kit::App| {
-                let spike = cx.new(|cx| WaveformView::new(peaks::synthetic(60.0, 42), cx));
+                let spike = cx.new(|cx| WaveformView::new(peaks::synthetic(60.0, 42), window, cx));
                 register_panels(&spike, cx);
                 let (dock, _skin) = DockSkin::dock_area("test", Some(1), window, cx);
                 let for_dock = spike.clone();
@@ -75,7 +75,7 @@ fn a_docked_layout_survives_a_relaunch(cx: &mut TestAppContext) {
     assert_eq!(reread, first, "a layout must round-trip through JSON");
 
     let names = panel_names(&json);
-    for expected in ["Waveform", "Document"] {
+    for expected in ["Waveform", "Structure", "Marks"] {
         assert!(
             names.iter().any(|name| name == expected),
             "{expected} missing from {names:?}"

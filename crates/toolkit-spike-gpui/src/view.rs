@@ -5,7 +5,13 @@
 use std::rc::Rc;
 use std::time::Duration;
 
-use gpui_kit::component::{ActiveTheme as _, menu::ContextMenuExt as _, slider::SliderState};
+use gpui_kit::base::actions::Cancel;
+use gpui_kit::component::{
+    ActiveTheme as _, Sizable as _,
+    input::{Input, InputState},
+    menu::ContextMenuExt as _,
+    slider::SliderState,
+};
 use gpui_kit::*;
 
 use crate::canvas::{self, ViewState, MINIMAP_WIDTH};
@@ -43,8 +49,9 @@ actions!(
         /// Put the playhead's line in the middle of the stack, and do the same for a mark the
         /// panel seeks to.
         CenterPlayhead,
-        /// Open the panel's row editor for the selected mark; the context menu's `Properties`.
-        EditMark,
+        /// Bring the mark into the panel and flash it on the canvas: the context menu's
+        /// `Show in panel`, once the author decided `Properties` was the wrong door for a label.
+        ShowInPanel,
     ]
 );
 
@@ -115,15 +122,30 @@ pub struct WaveformView {
     only: Option<usize>,
     /// The layer `m` places into, chosen by the panel's layer tab.
     armed: Option<usize>,
-    /// The mark whose label is being edited. One editor, opened from the panel's pencil or double
-    /// click, or from the canvas's double click and the right button's `Properties`.
+    /// The mark whose label is being edited, and where the field was opened.
     editing: Option<Target>,
+    edit_surface: Option<EditSurface>,
+    /// The mark the canvas field last loaded, so a new one reloads the text and a re-render does
+    /// not overwrite what is being typed.
+    shown_edit: Option<Target>,
+    /// The canvas's own field. The panel keeps one too: the same mark can be renamed from either
+    /// place, and the author asked for both.
+    label: Entity<InputState>,
+    /// A mark to flash for a moment, so the eye finds it after a seek. Hand-drawn canvases have no
+    /// highlight primitive, so the view animates the ring itself.
+    spotlight: Option<(Target, std::time::Instant)>,
     /// The mark the last right press landed on. The menu hangs off the canvas, so without this it
     /// opened wherever the pointer was, naming a mark somewhere else (#11).
     menu_target: Option<Target>,
     history: marks::History,
     /// The drag in progress, if the press landed on a mark.
     drag: Option<marks::Drag>,
+    /// Where the dragged mark started, so the snap does not pull it back to the playhead it was
+    /// grabbed on: a one-pixel move used to jump the mark onto the playhead.
+    drag_origin: Option<f64>,
+    /// What the line stack was last built from. Rebuilding it every frame was most of the cost of
+    /// scrolling.
+    lines_key: Option<(u32, u32, u32, u64, u64)>,
     /// Ask the panel to put the caret in the row editor on the next render: a double click on the
     /// canvas, `Properties`, and `m` when it places a mark that then wants a name.
     edit_prompt: bool,
@@ -143,6 +165,7 @@ pub struct WaveformView {
     /// The kit's slider owns its own drag state; the view keeps a subscription to hear about it.
     line_height_slider: Entity<SliderState>,
     _slider_subscription: Option<Subscription>,
+    _label_subscription: Option<Subscription>,
     /// The last measured frame time, so the report can quote a number instead of a feeling.
     pub last_frame_ms: f32,
     /// The line-index gutter, off by default as in the #7 answer.
@@ -159,8 +182,16 @@ pub struct WaveformView {
     empty: bool,
 }
 
+/// Where a label is being typed. The canvas opens a field over the bead, the panel opens one in
+/// its row; the same mark can be renamed from either, so the view records which one asked.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum EditSurface {
+    Canvas,
+    Panel,
+}
+
 impl WaveformView {
-    pub fn new(peaks: Peaks, cx: &mut Context<Self>) -> Self {
+    pub fn new(peaks: Peaks, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let duration = peaks.duration;
         let structure = Rc::new(model::demo_structure(duration, 7));
         let layers = model::demo_layers(&structure, duration, 7);
@@ -174,9 +205,15 @@ impl WaveformView {
             only: None,
             armed: Some(0),
             editing: None,
+            edit_surface: None,
+            shown_edit: None,
+            label: cx.new(|cx| InputState::new(window, cx).placeholder("label")),
+            spotlight: None,
             menu_target: None,
             history: marks::History::default(),
             drag: None,
+            drag_origin: None,
+            lines_key: None,
             edit_prompt: false,
             session,
             breaker: Breaker::Parts,
@@ -197,6 +234,7 @@ impl WaveformView {
                     .step(1.0)
             }),
             _slider_subscription: None,
+            _label_subscription: None,
             last_frame_ms: 0.0,
             show_numbers: false,
             selection_anchor: None,
@@ -204,6 +242,20 @@ impl WaveformView {
             fitted: false,
             empty: std::env::var("SPIKE_EMPTY").is_ok(),
         };
+        let label = spike.label.clone();
+        spike
+            ._label_subscription
+            .replace(cx.subscribe(&label, |this, _, event, cx| {
+                if !matches!(event, gpui_kit::base::input::InputEvent::PressEnter { .. } | gpui_kit::base::input::InputEvent::Blur) {
+                    return;
+                }
+                let Some(target) = this.editing else {
+                    return;
+                };
+                let text = this.label.read(cx).value().to_string();
+                this.commit_label(target, text);
+                cx.notify();
+            }));
         let slider = spike.line_height_slider.clone();
         spike._slider_subscription = Some(cx.subscribe(&slider, |this, _, event, cx| {
             if let gpui_kit::component::slider::SliderEvent::Change(value) = event {
@@ -340,26 +392,82 @@ impl WaveformView {
         self.only = None;
     }
 
-    /// The mark whose label the panel is editing.
+    /// The mark whose label is being edited.
     pub fn editing(&self) -> Option<Target> {
         self.editing
     }
 
-    /// Open the row editor for a mark, and ask the panel to focus it. The canvas's double click,
-    /// the right button's `Properties` and the panel's pencil all land here.
-    pub fn begin_edit(&mut self, target: Target) {
+    /// Whether the canvas, rather than the panel, owns the open field.
+    pub fn edit_on_canvas(&self) -> bool {
+        self.edit_surface == Some(EditSurface::Canvas)
+    }
+
+    /// The text the open field should show.
+    pub fn editing_label(&self) -> String {
+        self.editing
+            .and_then(|target| self.document.label_of(target))
+            .unwrap_or_default()
+            .to_owned()
+    }
+
+    /// Open a field on a mark. Double clicking the bead asks for the canvas's, the panel's pencil
+    /// for the panel's.
+    pub fn begin_edit(&mut self, target: Target, surface: EditSurface) {
         self.selected = Some(target);
         self.editing = Some(target);
+        self.edit_surface = Some(surface);
         self.edit_prompt = true;
     }
 
-    /// Whether the panel should take the caret into the row editor now.
-    pub fn take_edit_prompt(&mut self) -> bool {
-        std::mem::take(&mut self.edit_prompt)
+    /// Whether that surface should take the caret now, once.
+    pub fn take_edit_prompt(&mut self, surface: EditSurface) -> bool {
+        if self.edit_prompt && self.edit_surface == Some(surface) {
+            self.edit_prompt = false;
+            true
+        } else {
+            false
+        }
     }
 
     pub fn end_edit(&mut self) {
         self.editing = None;
+        self.edit_surface = None;
+    }
+
+    /// Where the bead of a mark is, in the canvas's own coordinates: the field the canvas opens
+    /// sits above it.
+    fn bead_position(&self, target: Target) -> Option<(f32, f32)> {
+        let time = self.document.time_of(target)?;
+        let index = layout::line_index_at(&self.lines, time)?;
+        let line = self.lines.get(index)?;
+        let gutter = if self.show_numbers { 34.0 } else { 0.0 };
+        let x = gutter + layout::time_to_x(time, line, self.zoom);
+        let y = index as f32 * self.line_height - self.scroll.offset;
+        Some((x, y))
+    }
+
+    /// Flash a mark for a moment. A hand-drawn canvas has no highlight primitive, so the view keeps
+    /// the target and the clock and the canvas draws a ring that pulses and fades.
+    pub fn spotlight(&mut self, target: Target) {
+        self.selected = Some(target);
+        self.spotlight = Some((target, std::time::Instant::now()));
+    }
+
+    /// The mark to flash, and how far through the flash it is, in 0..=1 for the canvas.
+    fn flash(&self) -> Option<(Target, f32)> {
+        const FLASH: std::time::Duration = std::time::Duration::from_millis(1400);
+        let (target, started) = self.spotlight?;
+        let elapsed = started.elapsed();
+        if elapsed > FLASH {
+            return None;
+        }
+        Some((target, elapsed.as_secs_f32() / FLASH.as_secs_f32()))
+    }
+
+    /// Show a mark in the panel and flash it on the canvas: what the right button's `Show in panel`
+    /// does, so a mark clicked on the canvas can be found in a list of thirty.
+    pub fn show_in_panel(&mut self, target: Target) {
+        self.spotlight(target);
     }
 
     pub fn set_layer_visible(&mut self, layer: usize, visible: bool) {
@@ -374,11 +482,18 @@ impl WaveformView {
         self.only = layer;
     }
 
+    /// Seek the playhead to a time, and centre it: the structure panel's rows.
+    pub fn seek_to_time(&mut self, time: f64) {
+        self.session.playhead = time.clamp(0.0, self.structure.duration());
+        self.centre_playhead();
+    }
+
     pub fn seek_to(&mut self, target: Target) {
         if let Some(time) = self.document.time_of(target) {
             self.session.playhead = time;
-            self.selected = Some(target);
             self.centre_playhead();
+            // A seek that lands on a mark nobody can find on screen is the complaint this answers.
+            self.spotlight(target);
         }
     }
 
@@ -419,7 +534,7 @@ impl WaveformView {
         let time = self.snapped(self.session.playhead);
         self.history.open(&self.document.layers);
         if let Some(target) = Rc::make_mut(&mut self.document).place(layer, time, String::new()) {
-            self.begin_edit(target);
+            self.begin_edit(target, EditSurface::Panel);
         }
     }
 
@@ -435,15 +550,23 @@ impl WaveformView {
         let tolerance = marks::HIT_PX as f64 / self.zoom.max(1.0) as f64;
         self.history.open(&self.document.layers);
         let outcome = marks::toggle(Rc::make_mut(&mut self.document), time, tolerance, layer);
+        let placed = matches!(outcome, Some(marks::Toggle::Placed(_)));
         match outcome {
-            Some(marks::Toggle::Placed(target)) => self.begin_edit(target),
+            Some(marks::Toggle::Placed(target)) => {
+                // Mute: a mark is placed and selected, and nothing takes the caret. The name is
+                // given later, by a double click on the bead or from the panel.
+                self.selected = Some(target);
+                self.spotlight(target);
+            }
             Some(marks::Toggle::Deleted(target)) => {
                 if self.selected == Some(target) {
                     self.selected = None;
                 }
+                self.spotlight = None;
             }
             None => {}
         }
+        let _ = placed;
     }
 
     /// Commit the row editor's text as one undo step, and close the editor. Enter, and losing the
@@ -491,8 +614,21 @@ impl WaveformView {
     }
 
     /// The line stack, rebuilt whenever the width, the zoom or the breaker changes.
+    /// The line stack, rebuilt only when what it is built from changes. The prepaint step asks for
+    /// it every frame, and rebuilding twenty thousand lines there was most of the cost of a scroll.
     fn rebuild_lines(&mut self, width: f32) {
         let region = self.session.region(self.structure.duration());
+        let key = (
+            width.to_bits(),
+            self.zoom.to_bits(),
+            self.breaker as u32,
+            region.0.to_bits(),
+            region.1.to_bits(),
+        );
+        if self.lines_key == Some(key) {
+            return;
+        }
+        self.lines_key = Some(key);
         let max_span = (width as f64 / self.zoom as f64).max(0.05);
         self.lines = Rc::new(layout::build_lines(region, self.breaker, max_span, &self.structure));
     }
@@ -517,6 +653,7 @@ impl WaveformView {
             scroll: self.scroll.offset,
             palette: self.palette(),
             show_numbers: self.show_numbers,
+            flash: self.flash(),
         }
     }
 
@@ -607,6 +744,24 @@ impl WaveformView {
         marks::snap(time, &candidates, self.zoom).clamp(0.0, self.structure.duration())
     }
 
+    /// Snapping while a mark is dragged, minus the candidate it was grabbed on.
+    ///
+    /// A bead often sits on the playhead; without this the snap threshold pulled it straight back,
+    /// so a one-pixel drag refused to happen. The playhead a mark started on is not a target, the
+    /// part edges still are.
+    fn snapped_drag(&self, time: f64) -> f64 {
+        let Some(origin) = self.drag_origin else {
+            return self.snapped(time);
+        };
+        let threshold = marks::SNAP_PX as f64 / self.zoom.max(1.0) as f64;
+        let candidates: Vec<f64> = self
+            .snap_candidates()
+            .into_iter()
+            .filter(|candidate| (candidate - origin).abs() > threshold)
+            .collect();
+        marks::snap(time, &candidates, self.zoom).clamp(0.0, self.structure.duration())
+    }
+
     fn delete_mark(&mut self, target: Target, cx: &mut Context<Self>) {
         self.history.open(&self.document.layers);
         if Rc::make_mut(&mut self.document).delete(target) && self.selected == Some(target) {
@@ -664,8 +819,9 @@ impl WaveformView {
             self.session.selection = None;
             self.selected = Some(hit);
             self.drag = Some(marks::Drag::press(hit, &self.document, &mut self.history));
+            self.drag_origin = self.document.time_of(hit);
             if event.click_count >= 2 {
-                self.begin_edit(hit);
+                self.begin_edit(hit, EditSurface::Canvas);
             }
             cx.notify();
             return;
@@ -695,7 +851,7 @@ impl WaveformView {
             return;
         };
         if let Some(mut drag) = self.drag.take() {
-            let time = self.snapped(time);
+            let time = self.snapped_drag(time);
             let target = drag.target;
             if Rc::make_mut(&mut self.document).move_to(target, time) {
                 drag.moved(&mut self.history);
@@ -727,6 +883,7 @@ impl WaveformView {
     ) {
         if let Some(drag) = self.drag.take() {
             drag.release();
+            self.drag_origin = None;
             self.selection_anchor = None;
             cx.notify();
             return;
@@ -892,17 +1049,22 @@ impl WaveformView {
         cx.notify();
     }
 
-    /// The context menu's `Properties`: open the row editor of the mark the right button named.
-    fn act_edit_mark(&mut self, _: &EditMark, _: &mut Window, cx: &mut Context<Self>) {
+    /// The context menu's `Show in panel`: select the mark and flash it, so it can be found in the
+    /// list. No field: a right click should not start typing.
+    fn act_show_in_panel(&mut self, _: &ShowInPanel, _: &mut Window, cx: &mut Context<Self>) {
         if let Some(target) = self.menu_target {
-            self.begin_edit(target);
+            self.show_in_panel(target);
+            self.ensure_animating(cx);
             cx.notify();
         }
     }
 
-    fn act_delete_mark(&mut self, _: &DeleteMark, _: &mut Window, cx: &mut Context<Self>) {
+    fn act_delete_mark(&mut self, _: &DeleteMark, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(target) = self.selected {
             self.delete_mark(target, cx);
+            // The menu that offered the same command is still open, and its `Cancel` dismisses it:
+            // deleting a mark from a menu that hangs around afterwards reads as a failure.
+            window.dispatch_action(Box::new(Cancel), cx);
         }
     }
 
@@ -955,6 +1117,11 @@ impl WaveformView {
                             again = true;
                         }
                         this.scroll.clamp(this.max_scroll());
+                        if this.flash().is_some() {
+                            again = true;
+                        } else {
+                            this.spotlight = None;
+                        }
                         if again {
                             cx.notify();
                         } else {
@@ -975,11 +1142,42 @@ impl Render for WaveformView {
     // `AnyElement` unifies the early returns below; the trait declares `impl IntoElement`, so the
     // signature refines it and the frame root is boxed. Accepted here, and worth knowing.
     #[allow(refining_impl_trait)]
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         RENDERS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         if self.empty {
             return div().size_full().into_any_element();
         }
+        // The canvas's label field: load the mark's text when a new one opens, and take the caret
+        // when the double click asked for it.
+        if self.editing != self.shown_edit {
+            self.shown_edit = self.editing;
+            let text = self.editing_label();
+            self.label
+                .update(cx, |state, cx| state.set_value(text, window, cx));
+        }
+        if self.take_edit_prompt(EditSurface::Canvas) {
+            self.label.update(cx, |state, cx| state.focus(window, cx));
+        }
+        let field = self.editing.filter(|_| self.edit_on_canvas()).and_then(|target| {
+            let (x, y) = self.bead_position(target)?;
+            // Above the bead when there is room, below it otherwise, and never off the canvas:
+            // a mark at the very start of the piece put the field half outside the window.
+            let width = self
+                .canvas_bounds
+                .map(|bounds| f32::from(bounds.size.width))
+                .unwrap_or(600.0);
+            let left = (x - 70.0).clamp(4.0, (width - 160.0).max(4.0));
+            let top = if y > 44.0 { y - 34.0 } else { y + 18.0 };
+            Some(
+                div()
+                    .absolute()
+                    .left(px(left))
+                    .top(px(top))
+                    .w(px(150.0))
+                    .child(Input::new(&self.label).small().cleanable(false)),
+            )
+        });
+
         let entity = cx.entity();
         let menu_entity = entity.clone();
 
@@ -1075,7 +1273,7 @@ impl Render for WaveformView {
             .on_action(cx.listener(Self::act_delete_mark))
             .on_action(cx.listener(Self::act_mark_toggle))
             .on_action(cx.listener(Self::act_center_playhead))
-            .on_action(cx.listener(Self::act_edit_mark))
+            .on_action(cx.listener(Self::act_show_in_panel))
             .on_action(cx.listener(Self::act_undo))
             .on_action(cx.listener(Self::act_redo))
             .child(
@@ -1092,14 +1290,15 @@ impl Render for WaveformView {
                     .on_mouse_up(MouseButton::Left, cx.listener(Self::on_selection_up))
                     .context_menu(move |menu, _window, cx| {
                         if menu_entity.read(cx).menu_target().is_some() {
-                            menu.menu("Properties", Box::new(EditMark))
+                            menu.menu("Show in panel", Box::new(ShowInPanel))
                                 .separator()
                                 .menu("Delete mark", Box::new(DeleteMark))
                         } else {
                             menu
                         }
                     })
-                    .child(main_canvas),
+                    .child(main_canvas)
+                    .children(field),
             )
             .child(
                 div()
