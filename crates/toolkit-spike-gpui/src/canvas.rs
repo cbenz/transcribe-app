@@ -11,13 +11,13 @@ use std::rc::Rc;
 use gpui_kit::*;
 
 use crate::layout::{self, Line};
-use crate::marks::{Document, Target};
+use crate::marks::{self, Document, Target};
 use crate::model::{self, Session};
 use crate::palette::{Color32, Palette, rgba};
 use crate::peaks::Peaks;
 
 /// Vertical gap between two cards of the stack, and the inset of a block inside its card: the
-/// parts read as beads on a rail rather than as a continuous surface.
+/// parts read as blocks on a rail rather than as a continuous surface.
 const GAP: f32 = 2.0;
 const INSET: f32 = 2.0;
 /// Block corner radius, from the #7 answer.
@@ -34,6 +34,8 @@ pub struct ViewState {
     pub document: Rc<Document>,
     /// The mark the pointer last picked, drawn with a ring.
     pub selected: Option<Target>,
+    /// A mark to flash, and how far through its flash it is, 0..=1.
+    pub flash: Option<(Target, f32)>,
     /// A layer shown alone (`only`): every other layer keeps its own visibility but is not drawn.
     pub only: Option<usize>,
     pub session: Session,
@@ -101,6 +103,42 @@ impl Scene {
         builder.move_to(self.at(cx - half, top));
         builder.line_to(self.at(cx + half, top));
         builder.line_to(self.at(cx, top + height));
+        builder.close();
+        self.push_path(builder, colour);
+    }
+
+    /// Half a disc, flat side on the canvas edge: the half of a mark handle that a line break cuts
+    /// off. `right` keeps the half that lies after the break.
+    fn half_disc(&mut self, cx: f32, cy: f32, radius: f32, right: bool, colour: Color32) {
+        let mut builder = PathBuilder::fill();
+        let base = if right { -90.0_f32 } else { 90.0 };
+        for step in 0..=10 {
+            let angle = (base + 18.0 * step as f32).to_radians();
+            let x = cx + radius * angle.cos();
+            let y = cy + radius * angle.sin();
+            if step == 0 {
+                builder.move_to(self.at(x, y));
+            } else {
+                builder.line_to(self.at(x, y));
+            }
+        }
+        builder.close();
+        self.push_path(builder, colour);
+    }
+
+    /// A hollow circle, as a ring of short strokes: the flash that says "this is the one".
+    fn ring(&mut self, cx: f32, cy: f32, radius: f32, colour: Color32) {
+        let mut builder = PathBuilder::stroke(px(1.5));
+        for step in 0..=28 {
+            let angle = (5.0 * step as f32).to_radians();
+            let x = cx + radius * angle.cos();
+            let y = cy + radius * angle.sin();
+            if step == 0 {
+                builder.move_to(self.at(x, y));
+            } else {
+                builder.line_to(self.at(x, y));
+            }
+        }
         builder.close();
         self.push_path(builder, colour);
     }
@@ -182,6 +220,19 @@ pub fn build(state: &ViewState, origin: Point<Pixels>, width: f32, height: f32) 
 
     for index in first..last {
         let line = &state.lines[index];
+        // The row above, when it is on screen: only then is the time they share a break the mark
+        // belongs to the earlier one.
+        let previous_end = if index > first {
+            Some(state.lines[index - 1].end)
+        } else {
+            None
+        };
+        let joins_previous = previous_end == Some(line.start);
+        // Only a row that is followed by a continuation shows the other half of a break mark.
+        let joins_next = state
+            .lines
+            .get(index + 1)
+            .is_some_and(|next| next.start == line.end);
         let top = index as f32 * line_height - state.scroll;
         let card_top = top + 1.0;
         let card_bottom = top + line_height - GAP;
@@ -278,23 +329,38 @@ pub fn build(state: &ViewState, origin: Point<Pixels>, width: f32, height: f32) 
             });
         }
 
-        // 4. The marks: a bead on the line with a hairline under it, the bead cased so it reads on
-        //    a saturated block. The selected one carries a ring, drawn outside the bead so it is
-        //    visible on a part colour as well as on the surface.
+        // 4. The marks: a mark handle on the line with a hairline under it, cased so it reads on
+        //    a saturated block. The selected one carries a thicker ring in the layer's own colour,
+        //    not a white square around it: the author rejected the square, and a ring that keeps
+        //    the hue still reads on a part colour (#11).
         for (layer_index, layer) in state.document.layers.iter().enumerate() {
             if !layer.visible || state.only.is_some_and(|only| only != layer_index) {
                 continue;
             }
             for mark in &layer.marks {
-                if mark.time < line.start || mark.time >= line.end {
+                let target = Target {
+                    layer: layer_index,
+                    mark: mark.id,
+                };
+                // A mark on a break is drawn as two half discs, one on each row: the left half at
+                // the end of the row that stops there, the right half at the start of the one that
+                // picks up. The author asked for both sides, so a mark dragged onto a break stays
+                // visible instead of appearing to jump into the neighbouring part.
+                let on_break_left = joins_previous && mark.time == line.start;
+                let on_break_right = joins_next && mark.time == line.end;
+                let full = !on_break_left
+                    && !on_break_right
+                    && marks::on_line(line.start, line.end, joins_previous, mark.time);
+                if !full && !on_break_left && !on_break_right {
                     continue;
                 }
-                let selected = state.selected
-                    == Some(Target {
-                        layer: layer_index,
-                        mark: mark.id,
-                    });
+                let selected = state.selected == Some(target);
+                let flashing = state.flash.and_then(|(flashed, progress)| {
+                    (flashed == target).then_some(progress)
+                });
                 let x = gutter + layout::time_to_x(mark.time, line, zoom);
+                let centre = card_top + 5.0;
+                let casing = alpha_mix(layer.color, palette.surface, 0.55);
                 scene.rect(
                     x - 0.75,
                     card_top + 4.0,
@@ -302,25 +368,35 @@ pub fn build(state: &ViewState, origin: Point<Pixels>, width: f32, height: f32) 
                     card_bottom - card_top - 3.0,
                     alpha_mix(layer.color, palette.surface, 0.45),
                 );
-                scene.rounded(
-                    x - 3.5,
-                    card_top + 1.5,
-                    7.0,
-                    7.0,
-                    3.5,
-                    alpha_mix(layer.color, palette.surface, 0.55),
-                );
-                scene.rounded(x - 2.5, card_top + 2.5, 5.0, 5.0, 2.5, layer.color);
                 if selected {
-                    // A ring plus a hairline either side of the bead: two marks a pixel apart at
-                    // fit zoom are otherwise impossible to tell apart.
-                    scene.stroke_rect(
-                        x - 6.5,
-                        card_top - 1.5,
-                        13.0,
-                        13.0,
-                        palette.playhead,
+                    // Two discs, drawn before the mark handle: the outer one is the mark's colour and the
+                    // inner one the casing, which leaves a thick coloured stroke around the mark handle
+                    // without changing its fill.
+                    scene.rounded(x - 7.0, card_top - 2.0, 14.0, 14.0, 7.0, layer.color);
+                    scene.rounded(x - 5.0, card_top, 10.0, 10.0, 5.0, casing);
+                }
+                if let Some(progress) = flashing {
+                    // Three pulses that grow and fade: a hand-drawn canvas has no other way to say
+                    // "this one", and a mark is 7 px wide.
+                    let phase = (progress * 3.0) % 1.0;
+                    let radius = 9.0 + 16.0 * phase;
+                    let alpha = (1.0 - phase).clamp(0.0, 1.0);
+                    scene.ring(
+                        x,
+                        centre,
+                        radius,
+                        casing.with_alpha((alpha * 190.0) as u8),
                     );
+                }
+                if on_break_left {
+                    scene.half_disc(x, centre, 3.5, false, casing);
+                    scene.half_disc(x, centre, 2.5, false, layer.color);
+                } else if on_break_right {
+                    scene.half_disc(x, centre, 3.5, true, casing);
+                    scene.half_disc(x, centre, 2.5, true, layer.color);
+                } else {
+                    scene.rounded(x - 3.5, card_top + 1.5, 7.0, 7.0, 3.5, casing);
+                    scene.rounded(x - 2.5, card_top + 2.5, 5.0, 5.0, 2.5, layer.color);
                 }
             }
         }
@@ -545,7 +621,7 @@ fn part_colour(state: &ViewState, occurrence: usize) -> Color32 {
     state.structure.color_of(occurrence)
 }
 
-/// Between a colour and the surface: the casing of a bead, the veil over an ignored part.
+/// Between a colour and the surface: the casing of a mark handle, the veil over an ignored part.
 fn alpha_mix(colour: Color32, surface: Color32, towards_surface: f32) -> Color32 {
     let mix = |a: u8, b: u8| (a as f32 * (1.0 - towards_surface) + b as f32 * towards_surface) as u8;
     Color32::from_rgb(

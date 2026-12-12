@@ -45,40 +45,60 @@ and relaunch
 | `←` `→` | `waveform::SeekBack`, `waveform::SeekForward` |
 | `secondary-k` | `waveform::TogglePalette` |
 | `secondary-2`, `secondary-0` | `waveform::PanelRight`, `waveform::PanelOff` |
+| `m` | `waveform::MarkToggle` |
+| `c` | `waveform::CenterPlayhead` |
 | `delete` | `waveform::DeleteMark` |
 | `secondary-z`, `secondary-shift-z` | `waveform::Undo`, `waveform::Redo` |
-| `secondary-tab`, `secondary-shift-tab` | `waveform::CycleLayer`, `waveform::CycleLayerBack` |
+| `escape` | drops the selection and any open field (listener, not a command) |
+
+`waveform::ShowInPanel` is bound to no key: it is the context menu's `Show in panel`.
 
 An existing `.spike/keymap.json` is not rewritten: delete it to pick up the bindings added by a
-later build.
+later build. The one written before #11's pass lacks `m`, `c` and the undo pair, which is why
+`ctrl+z` did nothing.
 
 The prototype variables — the ones that are not app commands — stay on raw keys: `1`/`2` line
-break, `m` wheel model, `n` line numbers, `p` part palette.
+break, `w` wheel model, `n` line numbers, `p` part palette.
 
 ## Mark editing
 
-The ticket's question is what a click hits first, and each of its six sub-questions is a switch in
-the Marks panel, cycled by clicking it. The values are compared without a rebuild; the defaults are
-the ones marked below.
+The ticket asked what a click hits first when the left button already seeks, drags a range and
+grabs the loop and selection edges. The author tried the switchboard the egui pass left behind and
+answered; this build carries the answers, not the comparison, so the six switches are gone.
 
-| Switch | Values | What it changes |
-|---|---|---|
-| `place` | `alt+click`, `armed click`, `both` (**both**) | which press creates a mark. `armed click` places on a plain click that never became a range, so drag-select still works |
-| `snap` | `off` (**off**), `playhead`, `part edges`, `both` | the times a placed or moved mark lands on, within 8 px at any zoom |
-| `delete` | `key` (**key**), `alt+click`, `context menu` | what removes the selected mark. The `delete` key always works; the other two are additional doors |
-| `layer` | `click name` (**click name**), `key cycles`, `only arms` | how the layer being edited is chosen, and whether it gates the hit test |
-| `label` | `panel optional` (**panel optional**), `prompt on place`, `canvas double click` | where the label is entered |
-| `drag undo` | `first move` (**first move**), `on press`, `on release` | when a drag of a mark opens its undo step |
+**Those answers, for the record** (the issue holds the reasoning):
 
-**The panel is the editor.** Each mark is a row: its timecode as a seek button, its label, a `×`
-to delete it. Each layer has a `+` that places a mark at the playhead, `only` (show that layer
-alone without touching the others' switches) and `shown`. The layer button that names the layer is
-also the one that arms it: the armed layer is the one a plain click places into, the one `only
-arms` restricts the pointer to, and the one the cycle key moves.
+| Question | Answer |
+|---|---|
+| how a mark is placed | `m` at the playhead, and nothing else: no `alt+click`, no placing click, and no field opening on the way — a placement is mute |
+| what `m` does on a mark | it toggles: within 8 px of a mark handle it deletes it instead of stacking a second one |
+| what a mark snaps to | the playhead and the part edges, both, within 8 px — except the candidate a dragged mark was grabbed on |
+| what deletes a mark | `suppr`, and the right button's `Delete mark` on a mark |
+| how the layer being edited is chosen | the marks panel's layer tab: it filters the list, shows the layer alone and arms it |
+| where the label is entered | over the mark handle: a double click on the canvas opens the field there; `rename` in the panel opens one in the row; `enter` or leaving the field commits |
+| when a drag opens its undo step | at its first real move |
 
-**On the canvas**, a press on a bead wins over the waveform: the bead takes a ring, the mark can be
-dragged, and the press ends any live range. `ctrl+z` undoes and `ctrl+shift+z` redoes the marks
-only, as document snapshots — the session (playhead, range, loop) is never undone.
+**Two dock panels, not one.** `Structure` and `Marks` sit beside each other, the way `#8` placed
+them, and both use the same furniture: one row per thing, the timecode as a link at the right edge
+of the row, and the whole row clickable. `Marks` carries tabs — `All`, virtual and with no side
+effects, plus one per layer; a layer tab arms that layer and shows it alone on the canvas, `All`
+brings every layer back. A row is the label, `rename`, `×` and the timecode. `Structure` is one row
+per part occurrence, numbered, timecode at the right.
+
+**The label field opens where the click happened.** A double click on a mark handle puts the field over
+it, on the canvas; `rename` in the panel puts one in the row. One undo step per commit.
+
+**Finding a mark.** A mark is 7 px wide, so seeking to it is not the same as seeing it: a seek and
+the right button's `Show in panel` flash it — three rings that grow and fade over 1.4 s — and
+`Show in panel` selects the row as well.
+
+**On the canvas**, a press on a mark handle wins over the waveform: the handle gains a thicker ring
+in the layer's own colour, the mark drags, and the press ends any live range. A press on the empty
+waveform seeks *and* drops the selection, and `escape` drops it from the keyboard. The right button
+names only the mark handle under the pointer, so the menu does not open over empty canvas; its items are
+`Show in panel` and `Delete mark`, and `suppr` dismisses the menu it was opened from. `ctrl+z` undoes
+and `ctrl+shift+z` redoes the marks only, as document snapshots — the session (playhead, range,
+loop) is never undone.
 
 ## Selecting
 
@@ -136,28 +156,43 @@ Worth knowing before trusting a screenshot:
   from the layer and the mark's position in the demo generator, and from then on a name travels
   with its point: deleting a neighbour no longer renames anything. The egui pass said the same and
   the finding survived the port unchanged.
-- **`tab` is not a canvas key on gpui-kit either.** `gpui-base`'s `Root` binds `tab` and
-  `shift-tab` to its focus traversal, so a `tab` key down never reaches the canvas listener — the
-  test `the_cycle_key_moves_the_armed_layer_but_tab_never_arrives` asserts exactly that. A key
-  *binding* can claim the keystroke (`secondary-tab` here, in the `waveform` context), and 0.11 has
-  no way to release a binding again, so a claim on plain `tab` would be a global one: the value is
-  called `key cycles` rather than `tab cycles` for that reason.
-- **A hit test has to be in pixels, not seconds.** The bead is 7 px wide at every zoom, so the
+- **`tab` is not a canvas key on gpui-kit, and that is why the layer cycle went away.** `gpui-base`'s
+  `Root` binds `tab` and `shift-tab` to its focus traversal, so a canvas listener never sees it; the
+  egui pass had the same finding. A key *binding* can claim it (`secondary-tab`), which the previous
+  build did, but 0.11 cannot release a binding again and the answer to the layer question turned out
+  to be the panel's tabs, not a key. Both the cycle and its two bindings are gone.
+- **A hit test has to be in pixels, not seconds.** The mark handle is 7 px wide at every zoom, so the
   tolerance and the snap threshold are `HIT_PX / zoom` and `SNAP_PX / zoom`; a fixed number of
-  seconds would make the bead ungrabbable at fit zoom and a trap at a fine one.
+  seconds would make the mark handle ungrabbable at fit zoom and a trap at a fine one.
 - **The mark's ring and the range band can coexist.** They answer different questions — where the
   next command applies, and what will be looped or zoomed — and the ring reads on a saturated part
   colour where a band does not. Whether a mark needs a *selection* separate from the ring is the
   ticket's own question; the prototype gives it the ring only.
-- **A press on a mark must end the range.** With `armed click`, pressing a bead is a grab, not a
-  seek, and leaving the old band alive makes two selections disagree about what the next command
-  acts on.
+- **A press on a mark must end the range.** Pressing a mark handle is a grab, not a seek, and
+  leaving the old band alive makes two selections disagree about what the next command acts on.
 - **A label field that asks for the rest of its row widens a resizable dock panel.** The field is
   `w(px(150.0))` and `flex_none()`, not `flex_1()` — the same finding as in the egui pass, and the
   dock reproduces it exactly.
 - **The panel's layer header does not fit four controls on one line at 320 px.** It is two rows:
-  name and `+`, then `only` and `shown`. The first render of `shots/marks-panel-1024x640.png` is
-  what showed it.
+  name and `+`, then `shown`. The first render of `shots/marks-panel-1024x640.png` is what showed
+  it, and the `only` switch that made it four is gone with the tabs.
+- **A mark sitting on a part break has to be drawn on the row that ends there.** The break is a gap
+  between two cards, so painting that mark at the next row's left edge put it inside the following
+  part, where the author read it as vanished. `marks::on_line` decides it, and it takes a
+  `continued` flag for the row that opens the visible stack: otherwise the mark disappears when the
+  row it belongs to scrolls out of view.
+- **Half a mark handle on each side of a break.** A mark sitting on a part break is drawn as two half
+  discs, the left one at the right edge of the row that stops there and the right one at the left
+  edge of the row that picks up. Drawing it wholly on one row made a mark dragged onto a break look
+  like it had jumped into the neighbouring part.
+- **The mark handle's selection ring is two rounded quads, not a stroke.** The window paints quads and
+  paths, and a hollow ring in the layer's own colour is an outer disc plus an inner disc in the
+  casing colour. The white square the first pass drew is gone; the ring keeps the hue, which was
+  the author's ask.
+- **The context menu hangs off the canvas, not off the mark handle.** A mark handle is painted geometry, not an
+  element, so the menu cannot be attached to it. The right press records the mark it hit and the
+  menu builder returns its items only when there is one — an empty `PopupMenu` renders nothing, so
+  the menu does not open over empty canvas.
 
 ## Tests
 
@@ -183,7 +218,7 @@ src/canvas.rs        state -> Scene (quads and labels), then Scene -> Window::pa
 src/palette.rs       Color32 (the shape the shared model needs) and the GitHub palettes
 src/scroll.rs        the three wheel models, driven from a timer task rather than from a frame
 src/bench.rs         --scene-bench, geometry only, no window
-src/marks.rs         #11's document (marks with ids and labels), the six switches, snap, undo
+src/marks.rs         #11's document (marks with ids and labels), the toggle, snap, undo
 src/disqualifiers.rs the four ticket-21 tests
 src/mark_gestures.rs #11's gestures through real input, and the marks-panel screenshot
 ```

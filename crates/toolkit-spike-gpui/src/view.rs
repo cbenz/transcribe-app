@@ -5,7 +5,13 @@
 use std::rc::Rc;
 use std::time::Duration;
 
-use gpui_kit::component::{ActiveTheme as _, menu::ContextMenuExt as _, slider::SliderState};
+use gpui_kit::base::actions::Cancel;
+use gpui_kit::component::{
+    ActiveTheme as _, Sizable as _,
+    input::{Input, InputState},
+    menu::ContextMenuExt as _,
+    slider::SliderState,
+};
 use gpui_kit::*;
 
 use crate::canvas::{self, ViewState, MINIMAP_WIDTH};
@@ -38,44 +44,16 @@ actions!(
         DeleteMark,
         Undo,
         Redo,
-        CycleLayer,
-        CycleLayerBack,
+        /// `m`: place a mark at the playhead, or take away the one it is on.
+        MarkToggle,
+        /// Put the playhead's line in the middle of the stack, and do the same for a mark the
+        /// panel seeks to.
+        CenterPlayhead,
+        /// Bring the mark into the panel and flash it on the canvas: the context menu's
+        /// `Show in panel`, once the author decided `Properties` was the wrong door for a label.
+        ShowInPanel,
     ]
 );
-
-/// The six rows of the switchboard, as the panel draws them. The value lives in
-/// [`marks::Switches`]; this only names which row a click cycled.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SwitchRow {
-    Place,
-    Snap,
-    Delete,
-    Layer,
-    Label,
-    DragUndo,
-}
-
-impl SwitchRow {
-    pub const ALL: &'static [Self] = &[
-        Self::Place,
-        Self::Snap,
-        Self::Delete,
-        Self::Layer,
-        Self::Label,
-        Self::DragUndo,
-    ];
-
-    pub fn title(self) -> &'static str {
-        match self {
-            Self::Place => "place",
-            Self::Snap => "snap",
-            Self::Delete => "delete",
-            Self::Layer => "layer",
-            Self::Label => "label",
-            Self::DragUndo => "drag undo",
-        }
-    }
-}
 
 /// How many frames the canvas has painted, so "idle cost" is a measured number rather than a
 /// guess: a reporter task prints the rate once a second when `SPIKE_REPORT=1`.
@@ -140,21 +118,37 @@ pub struct WaveformView {
     document: Rc<Document>,
     /// The mark the pointer last picked; the canvas draws a ring around it.
     selected: Option<Target>,
-    /// A layer shown alone (`only`), which hides the others without touching their switches.
+    /// A layer shown alone (`only`): the panel's layer tab sets it, the `All` tab clears it.
     only: Option<usize>,
-    /// The six answers the panel writes and the gestures read.
-    switches: marks::Switches,
+    /// The layer `m` places into, chosen by the panel's layer tab.
+    armed: Option<usize>,
+    /// The mark whose label is being edited, and where the field was opened.
+    editing: Option<Target>,
+    edit_surface: Option<EditSurface>,
+    /// The mark the canvas field last loaded, so a new one reloads the text and a re-render does
+    /// not overwrite what is being typed.
+    shown_edit: Option<Target>,
+    /// The canvas's own field. The panel keeps one too: the same mark can be renamed from either
+    /// place, and the author asked for both.
+    label: Entity<InputState>,
+    /// A mark to flash for a moment, so the eye finds it after a seek. Hand-drawn canvases have no
+    /// highlight primitive, so the view animates the ring itself.
+    spotlight: Option<(Target, std::time::Instant)>,
+    /// The mark the last right press landed on. The menu hangs off the canvas, so without this it
+    /// opened wherever the pointer was, naming a mark somewhere else (#11).
+    menu_target: Option<Target>,
     history: marks::History,
     /// The drag in progress, if the press landed on a mark.
     drag: Option<marks::Drag>,
-    /// Where a press landed on the waveform, so a release that never became a range can place a
-    /// mark there under the `armed click` value.
-    armed_click: Option<f64>,
-    /// Ask the panel to put the caret in its label field on the next render: `prompt on place`,
-    /// and the double click on the canvas.
-    label_focus: bool,
-    /// Whether the current stretch of typing already opened its undo step.
-    label_step_open: bool,
+    /// Where the dragged mark started, so the snap does not pull it back to the playhead it was
+    /// grabbed on: a one-pixel move used to jump the mark onto the playhead.
+    drag_origin: Option<f64>,
+    /// What the line stack was last built from. Rebuilding it every frame was most of the cost of
+    /// scrolling.
+    lines_key: Option<(u32, u32, u32, u64, u64)>,
+    /// Ask the panel to put the caret in the row editor on the next render: a double click on the
+    /// canvas, `Properties`, and `m` when it places a mark that then wants a name.
+    edit_prompt: bool,
     session: Session,
     breaker: Breaker,
     /// Pixels per second, one scale for every line.
@@ -171,6 +165,7 @@ pub struct WaveformView {
     /// The kit's slider owns its own drag state; the view keeps a subscription to hear about it.
     line_height_slider: Entity<SliderState>,
     _slider_subscription: Option<Subscription>,
+    _label_subscription: Option<Subscription>,
     /// The last measured frame time, so the report can quote a number instead of a feeling.
     pub last_frame_ms: f32,
     /// The line-index gutter, off by default as in the #7 answer.
@@ -187,8 +182,16 @@ pub struct WaveformView {
     empty: bool,
 }
 
+/// Where a label is being typed. The canvas opens a field over the mark handle, the panel opens one in
+/// its row; the same mark can be renamed from either, so the view records which one asked.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum EditSurface {
+    Canvas,
+    Panel,
+}
+
 impl WaveformView {
-    pub fn new(peaks: Peaks, cx: &mut Context<Self>) -> Self {
+    pub fn new(peaks: Peaks, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let duration = peaks.duration;
         let structure = Rc::new(model::demo_structure(duration, 7));
         let layers = model::demo_layers(&structure, duration, 7);
@@ -200,12 +203,18 @@ impl WaveformView {
             document,
             selected: None,
             only: None,
-            switches: marks::Switches::default(),
+            armed: Some(0),
+            editing: None,
+            edit_surface: None,
+            shown_edit: None,
+            label: cx.new(|cx| InputState::new(window, cx).placeholder("label")),
+            spotlight: None,
+            menu_target: None,
             history: marks::History::default(),
             drag: None,
-            armed_click: None,
-            label_focus: false,
-            label_step_open: true,
+            drag_origin: None,
+            lines_key: None,
+            edit_prompt: false,
             session,
             breaker: Breaker::Parts,
             zoom: 900.0,
@@ -225,6 +234,7 @@ impl WaveformView {
                     .step(1.0)
             }),
             _slider_subscription: None,
+            _label_subscription: None,
             last_frame_ms: 0.0,
             show_numbers: false,
             selection_anchor: None,
@@ -232,6 +242,20 @@ impl WaveformView {
             fitted: false,
             empty: std::env::var("SPIKE_EMPTY").is_ok(),
         };
+        let label = spike.label.clone();
+        spike
+            ._label_subscription
+            .replace(cx.subscribe(&label, |this, _, event, cx| {
+                if !matches!(event, gpui_kit::base::input::InputEvent::PressEnter { .. } | gpui_kit::base::input::InputEvent::Blur) {
+                    return;
+                }
+                let Some(target) = this.editing else {
+                    return;
+                };
+                let text = this.label.read(cx).value().to_string();
+                this.commit_label(target, text);
+                cx.notify();
+            }));
         let slider = spike.line_height_slider.clone();
         spike._slider_subscription = Some(cx.subscribe(&slider, |this, _, event, cx| {
             if let gpui_kit::component::slider::SliderEvent::Change(value) = event {
@@ -352,74 +376,98 @@ impl WaveformView {
         self.history.depth()
     }
 
-    /// Whether the panel should take the caret into its label field now.
-    pub fn take_label_focus(&mut self) -> bool {
-        std::mem::take(&mut self.label_focus)
+    pub fn armed_layer(&self) -> Option<usize> {
+        self.armed
     }
 
-    /// The label of the selected mark, for the panel's field.
-    pub fn selected_label(&self) -> String {
-        self.selected
+    /// Make a layer the one `m` places into, and the only one the canvas shows: the panel's layer
+    /// tab does both, which is how `only` survives without a switch of its own.
+    pub fn arm(&mut self, layer: usize) {
+        self.armed = Some(layer);
+        self.only = Some(layer);
+    }
+
+    /// Show every layer again, keeping the last armed one for placement: the `All` tab.
+    pub fn show_all_layers(&mut self) {
+        self.only = None;
+    }
+
+    /// The mark whose label is being edited.
+    pub fn editing(&self) -> Option<Target> {
+        self.editing
+    }
+
+    /// Whether the canvas, rather than the panel, owns the open field.
+    pub fn edit_on_canvas(&self) -> bool {
+        self.edit_surface == Some(EditSurface::Canvas)
+    }
+
+    /// The text the open field should show.
+    pub fn editing_label(&self) -> String {
+        self.editing
             .and_then(|target| self.document.label_of(target))
             .unwrap_or_default()
             .to_owned()
     }
 
-    /// A new stretch of typing: the next character opens a fresh undo step, but only one.
-    pub fn begin_label_edit(&mut self) {
-        self.label_step_open = false;
+    /// Open a field on a mark. Double clicking the mark handle asks for the canvas's, the panel's pencil
+    /// for the panel's.
+    pub fn begin_edit(&mut self, target: Target, surface: EditSurface) {
+        self.selected = Some(target);
+        self.editing = Some(target);
+        self.edit_surface = Some(surface);
+        self.edit_prompt = true;
     }
 
-    /// The line the switchboard draws for one row.
-    pub fn switch_value(&self, row: SwitchRow) -> &'static str {
-        match row {
-            SwitchRow::Place => self.switches.place.label(),
-            SwitchRow::Snap => self.switches.snap.label(),
-            SwitchRow::Delete => self.switches.delete.label(),
-            SwitchRow::Layer => self.switches.layer.label(),
-            SwitchRow::Label => self.switches.label.label(),
-            SwitchRow::DragUndo => self.switches.drag_undo.label(),
+    /// Whether that surface should take the caret now, once.
+    pub fn take_edit_prompt(&mut self, surface: EditSurface) -> bool {
+        if self.edit_prompt && self.edit_surface == Some(surface) {
+            self.edit_prompt = false;
+            true
+        } else {
+            false
         }
     }
 
-    /// Cycle one answer of the switchboard. A prototype is a comparison, so every value has to be
-    /// reachable without a rebuild.
-    pub fn cycle_switch(&mut self, row: SwitchRow) {
-        match row {
-            SwitchRow::Place => self.switches.place = self.switches.place.next(),
-            SwitchRow::Snap => self.switches.snap = self.switches.snap.next(),
-            SwitchRow::Delete => self.switches.delete = self.switches.delete.next(),
-            SwitchRow::Layer => self.switches.layer = self.switches.layer.next(),
-            SwitchRow::Label => self.switches.label = self.switches.label.next(),
-            SwitchRow::DragUndo => self.switches.drag_undo = self.switches.drag_undo.next(),
-        }
+    pub fn end_edit(&mut self) {
+        self.editing = None;
+        self.edit_surface = None;
     }
 
-    pub fn armed_layer(&self) -> Option<usize> {
-        self.switches.armed
+    /// Where the mark handle of a mark is, in the canvas's own coordinates: the field the canvas opens
+    /// sits above it.
+    fn mark_handle_position(&self, target: Target) -> Option<(f32, f32)> {
+        let time = self.document.time_of(target)?;
+        let index = layout::line_index_at(&self.lines, time)?;
+        let line = self.lines.get(index)?;
+        let gutter = if self.show_numbers { 34.0 } else { 0.0 };
+        let x = gutter + layout::time_to_x(time, line, self.zoom);
+        let y = index as f32 * self.line_height - self.scroll.offset;
+        Some((x, y))
     }
 
-    /// Make a layer the one a plain click places into.
-    pub fn arm(&mut self, layer: usize) {
-        self.switches.armed = Some(layer);
+    /// Flash a mark for a moment. A hand-drawn canvas has no highlight primitive, so the view keeps
+    /// the target and the clock and the canvas draws a ring that pulses and fades.
+    pub fn spotlight(&mut self, target: Target) {
+        self.selected = Some(target);
+        self.spotlight = Some((target, std::time::Instant::now()));
     }
 
-    /// Move the armed layer, either way round, skipping hidden ones so a cycle lands on something
-    /// the pointer can reach.
-    pub fn cycle_layer(&mut self, backwards: bool) {
-        let count = self.document.layers.len();
-        if count == 0 {
-            return;
+    /// The mark to flash, and how far through the flash it is, in 0..=1 for the canvas.
+    fn flash(&self) -> Option<(Target, f32)> {
+        const FLASH: std::time::Duration = std::time::Duration::from_millis(1400);
+        let (target, started) = self.spotlight?;
+        let elapsed = started.elapsed();
+        if elapsed > FLASH {
+            return None;
         }
-        let start = self.switches.armed.unwrap_or(0);
-        let step = if backwards { count - 1 } else { 1 };
-        for offset in 1..=count {
-            let candidate = (start + offset * step) % count;
-            if self.document.layers[candidate].visible {
-                self.switches.armed = Some(candidate);
-                return;
-            }
-        }
+        Some((target, elapsed.as_secs_f32() / FLASH.as_secs_f32()))
+    }
+
+    /// Show a mark in the panel and flash it on the canvas: what the right button's `Show in panel`
+    /// does, so a mark clicked on the canvas can be found in a list of thirty.
+    pub fn show_in_panel(&mut self, target: Target) {
+        self.spotlight(target);
     }
 
     pub fn set_layer_visible(&mut self, layer: usize, visible: bool) {
@@ -434,38 +482,110 @@ impl WaveformView {
         self.only = layer;
     }
 
+    /// Seek the playhead to a time, and centre it: the structure panel's rows.
+    pub fn seek_to_time(&mut self, time: f64) {
+        self.session.playhead = time.clamp(0.0, self.structure.duration());
+        self.centre_playhead();
+    }
+
     pub fn seek_to(&mut self, target: Target) {
         if let Some(time) = self.document.time_of(target) {
             self.session.playhead = time;
-            self.selected = Some(target);
-            self.label_step_open = false;
+            self.centre_playhead();
+            // A seek that lands on a mark nobody can find on screen is the complaint this answers.
+            self.spotlight(target);
         }
     }
 
-    /// The panel's `+`: place a mark at the playhead in that layer.
+    /// Scroll the stack so the line the playhead is on sits in the middle of the canvas. The stack
+    /// has no horizontal scroll, so "centre the playhead" is a vertical move: the row that holds
+    /// the time you just seeked to comes back into view. Bound to `c`, and used by every seek a
+    /// list makes — a mark clicked in the panel was otherwise playing somewhere off screen.
+    pub fn centre_playhead(&mut self) {
+        let scroll = self.playhead_scroll();
+        self.scroll.jump_to(scroll);
+    }
+
+    /// The offset that puts the playhead's line in the middle, between the current bounds and
+    /// none. Kept separate from [`Self::centre_playhead`] so a test can ask for the number.
+    pub fn playhead_scroll(&self) -> f32 {
+        let viewport = self
+            .canvas_bounds
+            .map(|bounds| f32::from(bounds.size.height))
+            .unwrap_or(0.0);
+        let index = self.playhead_line().unwrap_or(0) as f32;
+        let centre = (index + 0.5) * self.line_height - viewport / 2.0;
+        centre.clamp(0.0, self.max_scroll())
+    }
+
+    /// The index of the line that holds the playhead.
+    pub fn playhead_line(&self) -> Option<usize> {
+        let time = self.session.playhead;
+        let last = self.lines.len().saturating_sub(1);
+        self.lines
+            .iter()
+            .position(|line| marks::on_line(line.start, line.end, false, time))
+            .or(Some(last))
+            .filter(|_| !self.lines.is_empty())
+    }
+
+    /// The panel's `+`: place a mark at the playhead in that layer and open its editor.
     pub fn place_at_playhead(&mut self, layer: usize) {
         let time = self.snapped(self.session.playhead);
         self.history.open(&self.document.layers);
         if let Some(target) = Rc::make_mut(&mut self.document).place(layer, time, String::new()) {
-            self.selected = Some(target);
-            self.label_step_open = false;
+            self.begin_edit(target, EditSurface::Panel);
         }
     }
 
-    /// Typing in the panel's label field. One undo step per stretch of typing, and none for a
-    /// change that leaves the label where it was.
-    pub fn set_label(&mut self, label: String) {
-        let Some(target) = self.selected else {
+    /// `m`: place a mark at the playhead, or take away the mark the playhead is on.
+    ///
+    /// The tolerance is `HIT_PX` at the current zoom, the same one a click uses, so what `m`
+    /// reaches is what the canvas shows under the playhead.
+    pub fn toggle_at_playhead(&mut self) {
+        let Some(layer) = self.armed else {
             return;
         };
-        if self.document.label_of(target) == Some(label.as_str()) {
+        let time = self.snapped(self.session.playhead);
+        let tolerance = marks::HIT_PX as f64 / self.zoom.max(1.0) as f64;
+        self.history.open(&self.document.layers);
+        let outcome = marks::toggle(Rc::make_mut(&mut self.document), time, tolerance, layer);
+        let placed = matches!(outcome, Some(marks::Toggle::Placed(_)));
+        match outcome {
+            Some(marks::Toggle::Placed(target)) => {
+                // Mute: a mark is placed and selected, and nothing takes the caret. The name is
+                // given later, by a double click on the mark handle or from the panel.
+                self.selected = Some(target);
+                self.spotlight(target);
+            }
+            Some(marks::Toggle::Deleted(target)) => {
+                if self.selected == Some(target) {
+                    self.selected = None;
+                }
+                self.spotlight = None;
+            }
+            None => {}
+        }
+        let _ = placed;
+    }
+
+    /// Commit the row editor's text as one undo step, and close the editor. Enter, and losing the
+    /// focus, both land here; a stretch of typing is one step, not one per character.
+    pub fn commit_label(&mut self, target: Target, label: String) {
+        self.editing = None;
+        let Some(current) = self.document.label_of(target) else {
+            return;
+        };
+        if current == label {
             return;
         }
-        if !self.label_step_open {
-            self.history.open(&self.document.layers);
-            self.label_step_open = true;
-        }
+        self.history.open(&self.document.layers);
         Rc::make_mut(&mut self.document).rename(target, label);
+    }
+
+    /// The mark a right press named, if it named one.
+    pub fn menu_target(&self) -> Option<Target> {
+        self.menu_target
     }
 
     pub fn delete_target(&mut self, target: Target, cx: &mut Context<Self>) {
@@ -494,8 +614,21 @@ impl WaveformView {
     }
 
     /// The line stack, rebuilt whenever the width, the zoom or the breaker changes.
+    /// The line stack, rebuilt only when what it is built from changes. The prepaint step asks for
+    /// it every frame, and rebuilding twenty thousand lines there was most of the cost of a scroll.
     fn rebuild_lines(&mut self, width: f32) {
         let region = self.session.region(self.structure.duration());
+        let key = (
+            width.to_bits(),
+            self.zoom.to_bits(),
+            self.breaker as u32,
+            region.0.to_bits(),
+            region.1.to_bits(),
+        );
+        if self.lines_key == Some(key) {
+            return;
+        }
+        self.lines_key = Some(key);
         let max_span = (width as f64 / self.zoom as f64).max(0.05);
         self.lines = Rc::new(layout::build_lines(region, self.breaker, max_span, &self.structure));
     }
@@ -520,6 +653,7 @@ impl WaveformView {
             scroll: self.scroll.offset,
             palette: self.palette(),
             show_numbers: self.show_numbers,
+            flash: self.flash(),
         }
     }
 
@@ -587,17 +721,11 @@ impl WaveformView {
     }
 
     /// Everything the ticketing question calls "what a click hits first", in one place: the marks
-    /// of the reachable layers are tested before the waveform, the range selection and the edges
+    /// of the visible layers are tested before the waveform, the range selection and the edges
     /// keep their priority over the plain waveform.
     fn hit_test(&self, time: f64) -> Option<Target> {
         let tolerance = marks::HIT_PX as f64 / self.zoom.max(1.0) as f64;
-        marks::target_at(
-            &self.document,
-            time,
-            tolerance,
-            self.switches.armed,
-            self.switches.layer.only_arms(),
-        )
+        marks::target_at(&self.document, time, tolerance)
     }
 
     /// The times a placed or moved mark may snap to, per the switch.
@@ -608,7 +736,7 @@ impl WaveformView {
             .iter()
             .map(|occurrence| occurrence.start)
             .collect();
-        marks::snap_candidates(self.switches.snap, self.session.playhead, &edges)
+        marks::snap_candidates(self.session.playhead, &edges)
     }
 
     fn snapped(&self, time: f64) -> f64 {
@@ -616,21 +744,22 @@ impl WaveformView {
         marks::snap(time, &candidates, self.zoom).clamp(0.0, self.structure.duration())
     }
 
-    fn place_at(&mut self, time: f64, cx: &mut Context<Self>) {
-        let Some(layer) = self.switches.armed else {
-            return;
+    /// Snapping while a mark is dragged, minus the candidate it was grabbed on.
+    ///
+    /// A mark handle often sits on the playhead; without this the snap threshold pulled it straight back,
+    /// so a one-pixel drag refused to happen. The playhead a mark started on is not a target, the
+    /// part edges still are.
+    fn snapped_drag(&self, time: f64) -> f64 {
+        let Some(origin) = self.drag_origin else {
+            return self.snapped(time);
         };
-        let time = self.snapped(time);
-        self.history.open(&self.document.layers);
-        let document = Rc::make_mut(&mut self.document);
-        if let Some(target) = document.place(layer, time, String::new()) {
-            self.selected = Some(target);
-            self.label_step_open = false;
-            if self.switches.label.prompts_on_place() {
-                self.label_focus = true;
-            }
-        }
-        cx.notify();
+        let threshold = marks::SNAP_PX as f64 / self.zoom.max(1.0) as f64;
+        let candidates: Vec<f64> = self
+            .snap_candidates()
+            .into_iter()
+            .filter(|candidate| (candidate - origin).abs() > threshold)
+            .collect();
+        marks::snap(time, &candidates, self.zoom).clamp(0.0, self.structure.duration())
     }
 
     fn delete_mark(&mut self, target: Target, cx: &mut Context<Self>) {
@@ -650,9 +779,12 @@ impl WaveformView {
         }
     }
 
-    /// Press: a mark under the pointer wins and starts a drag; `alt`+click places or deletes; the
-    /// empty waveform keeps its seek-and-select behaviour and remembers where it landed, so a
-    /// release that never became a range can place a mark there under `armed click`.
+    /// Press: a mark under the pointer wins and starts a drag; the empty waveform seeks, draws the
+    /// range, and drops the mark selection — a click outside a mark has to be able to deselect it,
+    /// which it could not before (#11).
+    ///
+    /// The right button names the mark it lands on, and only that mark: the context menu belongs
+    /// to the canvas, so without the hit test it opened wherever the pointer was.
     fn on_selection_down(
         &mut self,
         event: &MouseDownEvent,
@@ -665,60 +797,47 @@ impl WaveformView {
         window.focus(&self.focus, cx);
 
         if event.button == MouseButton::Right {
-            if let Some(hit) = self.hit_test(time) {
+            self.menu_target = self.hit_test(time);
+            if let Some(hit) = self.menu_target {
                 self.selected = Some(hit);
-                self.label_step_open = false;
-                cx.notify();
             }
+            cx.notify();
             return;
         }
         if event.button != MouseButton::Left {
             return;
         }
 
-        if event.modifiers.alt {
-            if self.switches.delete.accepts_alt_click()
-                && let Some(hit) = self.hit_test(time)
-            {
-                self.delete_mark(hit, cx);
-                return;
-            }
-            if self.switches.place.accepts_alt_click() {
-                self.place_at(time, cx);
-            }
-            // `alt`+click never seeks: it is the placement and deletion gesture.
-            return;
-        }
+        // A press on the canvas closes whatever the panel was editing, unless the press landed on
+        // the mark being edited.
+        self.editing = None;
+        self.menu_target = None;
 
         if let Some(hit) = self.hit_test(time) {
             // A press anywhere ends the previous range: the mark wins the pointer, the band was
             // the waveform's gesture, and one press should not leave two selections live.
             self.session.selection = None;
-            self.armed_click = None;
             self.selected = Some(hit);
-            self.label_step_open = false;
-            if event.click_count >= 2 && self.switches.label.edits_on_double_click() {
-                self.label_focus = true;
+            self.drag = Some(marks::Drag::press(hit, &self.document, &mut self.history));
+            self.drag_origin = self.document.time_of(hit);
+            if event.click_count >= 2 {
+                self.begin_edit(hit, EditSurface::Canvas);
             }
-            self.drag = Some(marks::Drag::press(
-                hit,
-                &self.document,
-                self.switches.drag_undo,
-                &mut self.history,
-            ));
             cx.notify();
             return;
         }
 
         self.selection_anchor = Some(time);
-        self.armed_click = Some(time);
         self.session.selection = None;
         self.session.playhead = time;
+        // The empty waveform deselects. The canvas is one element, so this is the only place a
+        // click outside a mark can reach.
+        self.selected = None;
         cx.notify();
     }
 
-    /// Drag: a grabbed mark moves, and the undo step opens where the switch says it does; a press
-    /// on the waveform draws the range as before.
+    /// Drag: a grabbed mark moves and its undo step opens at the first real move; a press on the
+    /// waveform draws the range as before.
     fn on_selection_drag(
         &mut self,
         event: &MouseMoveEvent,
@@ -732,10 +851,10 @@ impl WaveformView {
             return;
         };
         if let Some(mut drag) = self.drag.take() {
-            let time = self.snapped(time);
+            let time = self.snapped_drag(time);
             let target = drag.target;
             if Rc::make_mut(&mut self.document).move_to(target, time) {
-                drag.moved(self.switches.drag_undo, &mut self.history);
+                drag.moved(&mut self.history);
                 self.drag = Some(drag);
                 cx.notify();
             } else {
@@ -754,9 +873,8 @@ impl WaveformView {
         cx.notify();
     }
 
-    /// Release ends the drag and, under `armed click`, places the mark a click on the empty
-    /// waveform asked for. The range stays, because the next command (`z` to zoom, `i` to isolate)
-    /// reads it.
+    /// Release ends the drag. The range stays, because the next command (`z` to zoom, `i` to
+    /// isolate) reads it.
     fn on_selection_up(
         &mut self,
         _: &MouseUpEvent,
@@ -764,21 +882,13 @@ impl WaveformView {
         cx: &mut Context<Self>,
     ) {
         if let Some(drag) = self.drag.take() {
-            drag.release(self.switches.drag_undo, &mut self.history);
-            self.armed_click = None;
+            drag.release();
+            self.drag_origin = None;
             self.selection_anchor = None;
             cx.notify();
             return;
         }
-        let placed = self.armed_click.take();
-        let was_click = self.session.selection.is_none() && self.selection_anchor.take().is_some();
-        if let Some(time) = placed
-            && was_click
-            && self.switches.place.accepts_armed_click()
-        {
-            self.place_at(time, cx);
-            return;
-        }
+        self.selection_anchor = None;
         cx.notify();
     }
 
@@ -844,17 +954,23 @@ impl WaveformView {
                 };
                 self.restructure();
             }
-            "m" => self.scroll.set_model(self.scroll.model.next()),
-            // The delete key always works, whatever the `delete` switch says: a value that can
-            // leave the user with no way to remove a mark would answer nothing.
-            "delete" | "backspace" => {
+            // The wheel's model is a prototype variable, not an app command; `m` now places, so
+            // the model moved to `w`.
+            "w" => self.scroll.set_model(self.scroll.model.next()),
+            // `suppr` and nothing else: `backspace` was on the same arm in the egui pass and the
+            // author did not want it.
+            "delete" => {
                 if let Some(target) = self.selected {
                     self.delete_mark(target, cx);
                     return;
                 }
             }
-            // Plain `tab` never reaches this listener on gpui-kit 0.11: the Root binds it to its
-            // focus traversal. The cycle is a bound action instead, on `secondary-tab`.
+            // Drops the selection and any open row editor. The keyboard's way out of a mark.
+            "escape" => {
+                self.selected = None;
+                self.editing = None;
+                self.menu_target = None;
+            }
             _ => {}
         }
         cx.notify();
@@ -918,28 +1034,37 @@ impl WaveformView {
         cx.notify();
     }
 
-    fn act_cycle_layer(&mut self, _: &CycleLayer, _: &mut Window, cx: &mut Context<Self>) {
-        if self.switches.layer.accepts_cycle_key() {
-            self.cycle_layer(false);
-            cx.notify();
-        }
+    fn act_mark_toggle(&mut self, _: &MarkToggle, _: &mut Window, cx: &mut Context<Self>) {
+        self.toggle_at_playhead();
+        cx.notify();
     }
 
-    fn act_cycle_layer_back(
+    fn act_center_playhead(
         &mut self,
-        _: &CycleLayerBack,
+        _: &CenterPlayhead,
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.switches.layer.accepts_cycle_key() {
-            self.cycle_layer(true);
+        self.centre_playhead();
+        cx.notify();
+    }
+
+    /// The context menu's `Show in panel`: select the mark and flash it, so it can be found in the
+    /// list. No field: a right click should not start typing.
+    fn act_show_in_panel(&mut self, _: &ShowInPanel, _: &mut Window, cx: &mut Context<Self>) {
+        if let Some(target) = self.menu_target {
+            self.show_in_panel(target);
+            self.ensure_animating(cx);
             cx.notify();
         }
     }
 
-    fn act_delete_mark(&mut self, _: &DeleteMark, _: &mut Window, cx: &mut Context<Self>) {
+    fn act_delete_mark(&mut self, _: &DeleteMark, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(target) = self.selected {
             self.delete_mark(target, cx);
+            // The menu that offered the same command is still open, and its `Cancel` dismisses it:
+            // deleting a mark from a menu that hangs around afterwards reads as a failure.
+            window.dispatch_action(Box::new(Cancel), cx);
         }
     }
 
@@ -992,6 +1117,11 @@ impl WaveformView {
                             again = true;
                         }
                         this.scroll.clamp(this.max_scroll());
+                        if this.flash().is_some() {
+                            again = true;
+                        } else {
+                            this.spotlight = None;
+                        }
                         if again {
                             cx.notify();
                         } else {
@@ -1012,11 +1142,42 @@ impl Render for WaveformView {
     // `AnyElement` unifies the early returns below; the trait declares `impl IntoElement`, so the
     // signature refines it and the frame root is boxed. Accepted here, and worth knowing.
     #[allow(refining_impl_trait)]
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         RENDERS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         if self.empty {
             return div().size_full().into_any_element();
         }
+        // The canvas's label field: load the mark's text when a new one opens, and take the caret
+        // when the double click asked for it.
+        if self.editing != self.shown_edit {
+            self.shown_edit = self.editing;
+            let text = self.editing_label();
+            self.label
+                .update(cx, |state, cx| state.set_value(text, window, cx));
+        }
+        if self.take_edit_prompt(EditSurface::Canvas) {
+            self.label.update(cx, |state, cx| state.focus(window, cx));
+        }
+        let field = self.editing.filter(|_| self.edit_on_canvas()).and_then(|target| {
+            let (x, y) = self.mark_handle_position(target)?;
+            // Above the mark handle when there is room, below it otherwise, and never off the canvas:
+            // a mark at the very start of the piece put the field half outside the window.
+            let width = self
+                .canvas_bounds
+                .map(|bounds| f32::from(bounds.size.width))
+                .unwrap_or(600.0);
+            let left = (x - 70.0).clamp(4.0, (width - 160.0).max(4.0));
+            let top = if y > 44.0 { y - 34.0 } else { y + 18.0 };
+            Some(
+                div()
+                    .absolute()
+                    .left(px(left))
+                    .top(px(top))
+                    .w(px(150.0))
+                    .child(Input::new(&self.label).small().cleanable(false)),
+            )
+        });
+
         let entity = cx.entity();
         let menu_entity = entity.clone();
 
@@ -1110,8 +1271,9 @@ impl Render for WaveformView {
             .on_action(cx.listener(Self::act_seek_back))
             .on_action(cx.listener(Self::act_seek_forward))
             .on_action(cx.listener(Self::act_delete_mark))
-            .on_action(cx.listener(Self::act_cycle_layer))
-            .on_action(cx.listener(Self::act_cycle_layer_back))
+            .on_action(cx.listener(Self::act_mark_toggle))
+            .on_action(cx.listener(Self::act_center_playhead))
+            .on_action(cx.listener(Self::act_show_in_panel))
             .on_action(cx.listener(Self::act_undo))
             .on_action(cx.listener(Self::act_redo))
             .child(
@@ -1120,19 +1282,23 @@ impl Render for WaveformView {
                     .relative()
                     .overflow_hidden()
                     .on_mouse_down(MouseButton::Left, cx.listener(Self::on_selection_down))
-                    // The right button only picks the mark under the pointer, so a context menu
-                    // always names the thing it acts on.
+                    // The right button only picks the mark under the pointer, so the menu below
+                    // names the thing it acts on; with no mark hit, it produces no items and the
+                    // menu does not open at all.
                     .on_mouse_down(MouseButton::Right, cx.listener(Self::on_selection_down))
                     .on_mouse_move(cx.listener(Self::on_selection_drag))
                     .on_mouse_up(MouseButton::Left, cx.listener(Self::on_selection_up))
                     .context_menu(move |menu, _window, cx| {
-                        if menu_entity.read(cx).selected().is_some() {
-                            menu.menu("Delete mark", Box::new(DeleteMark))
+                        if menu_entity.read(cx).menu_target().is_some() {
+                            menu.menu("Show in panel", Box::new(ShowInPanel))
+                                .separator()
+                                .menu("Delete mark", Box::new(DeleteMark))
                         } else {
                             menu
                         }
                     })
-                    .child(main_canvas),
+                    .child(main_canvas)
+                    .children(field),
             )
             .child(
                 div()

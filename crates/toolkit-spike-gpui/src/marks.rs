@@ -1,17 +1,24 @@
-//! Ticket #11's document: marks that carry a label, and the six switches the gesture question
-//! asks. An egui pass built this and was thrown away with its crate; what survives is the shape of
-//! the question, carried here onto gpui-kit.
+//! Ticket #11's document: marks that carry a label, and the gestures the author settled on.
 //!
-//! Nothing in this file touches `Window` or `App`. The canvas asks it where the pointer lands, the
-//! view asks it when a drag opens its undo step, the panel reads its layers. The snap threshold,
-//! the hit test, the layer arming rule and the undo moments are therefore testable with no display
-//! server at all — which is the half of this ticket a screenshot cannot settle.
+//! The egui pass built a switchboard of six questions and was thrown away with its crate; the
+//! gpui-kit pass asked the same six, the author tried them, and answered. What is left here is the
+//! answers, not the comparison: `m` places and toggles, marks carry a label that the panel edits,
+//! a drag opens one undo step at its first real move. The issue holds the reasoning.
+//!
+//! Nothing in this file touches `Window` or `App`. The canvas asks it what to draw, the view asks
+//! it where the pointer lands, the panel reads its layers. The hit tolerance, the snap threshold,
+//! the toggle and the undo moment are therefore testable with no display server at all — which is
+//! the half of this ticket a screenshot cannot settle.
 
 use crate::model;
 use crate::palette::Color32;
 
-/// A pointer this close to a mark still hits it, in pixels at any zoom.
-pub const HIT_PX: f32 = 6.0;
+/// One tolerance for the whole canvas, in pixels at any zoom: how close the pointer — or the
+/// playhead, for `m` — has to be to a mark to hit it, and how close a right-click has to be to
+/// name it in the context menu. In pixels and not in seconds because what it decides is whether
+/// the thing *looks* under the pointer; at 20 px/s a second-wide window would be a quarter of the
+/// screen, at 1000 px/s it would be a sliver.
+pub const HIT_PX: f32 = 8.0;
 /// A placed or moved mark snaps to a candidate this close, in pixels at any zoom.
 pub const SNAP_PX: f32 = 8.0;
 
@@ -105,6 +112,10 @@ impl Document {
         self.mark(target).map(|mark| mark.label.as_str())
     }
 
+    pub fn has(&self, target: Target) -> bool {
+        self.mark(target).is_some()
+    }
+
     fn mark(&self, target: Target) -> Option<&Mark> {
         let layer = self.layers.get(target.layer)?;
         layer.marks.get(layer.index_of(target.mark)?)
@@ -138,8 +149,8 @@ impl Document {
         true
     }
 
-    /// Move a mark, re-sorting its layer. The layer is kept sorted by time so the panel and the
-    /// `[`/`]` navigation can read it in order.
+    /// Move a mark, re-sorting its layer. The layer is kept sorted by time so the panel reads it
+    /// in order.
     pub fn move_to(&mut self, target: Target, time: f64) -> bool {
         let Some(layer) = self.layers.get_mut(target.layer) else {
             return false;
@@ -166,24 +177,35 @@ impl Document {
     }
 }
 
-/// The mark under the pointer: the nearest one inside `tolerance` seconds, searched only in the
-/// layers the pointer may reach.
+/// What `m` did, so the view can keep its selection and its undo stack right.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Toggle {
+    Placed(Target),
+    /// A mark already sat within the tolerance: `m` took it away instead of stacking a second one
+    /// on top of it, which is what a double press would otherwise do.
+    Deleted(Target),
+}
+
+/// `m`: place a mark at `time`, or remove the mark the playhead is on.
 ///
-/// `only_arms` is the third value of the layer switch: with a layer armed it restricts the hit
-/// test as well as placement, so a click can only ever land on the layer being edited.
-pub fn target_at(
-    document: &Document,
-    time: f64,
-    tolerance: f64,
-    armed: Option<usize>,
-    only_arms: bool,
-) -> Option<Target> {
+/// The tolerance is in seconds and the caller derives it from [`HIT_PX`] and the zoom, so the
+/// toggle follows what is on screen: zoomed out, a press removes the mark the playhead visibly
+/// sits on, even if that mark is seconds away in time.
+pub fn toggle(document: &mut Document, time: f64, tolerance: f64, layer: usize) -> Option<Toggle> {
+    if let Some(target) = target_at(document, time, tolerance) {
+        return document.delete(target).then_some(Toggle::Deleted(target));
+    }
+    document
+        .place(layer, time, String::new())
+        .map(Toggle::Placed)
+}
+
+/// The mark under the pointer: the nearest one inside `tolerance` seconds, searched only in the
+/// visible layers.
+pub fn target_at(document: &Document, time: f64, tolerance: f64) -> Option<Target> {
     let mut best: Option<(f64, Target)> = None;
     for (index, layer) in document.layers.iter().enumerate() {
         if !layer.visible {
-            continue;
-        }
-        if only_arms && armed.is_some_and(|armed| armed != index) {
             continue;
         }
         for mark in &layer.marks {
@@ -205,6 +227,23 @@ pub fn target_at(
     best.map(|(_, target)| target)
 }
 
+/// Whether a mark at `time` is painted on the line that spans `[start, end]`.
+///
+/// A mark sitting exactly on a part break belongs to the line that *ends* there: the break is a
+/// gap between two rows, so drawing that mark at the next row's left edge put it inside the
+/// following part, where the author read it as vanished.
+///
+/// `continued` says this line picks up where the previous one stopped, which is what makes the
+/// shared time a break rather than the start of a part nobody is editing. It has to be false for
+/// the line that opens the visible stack, or a mark on a break would vanish when the row it
+/// belongs to scrolls out of view.
+pub fn on_line(start: f64, end: f64, continued: bool, time: f64) -> bool {
+    if time < start || (continued && time == start) {
+        return false;
+    }
+    time <= end
+}
+
 /// Where a placed or moved mark lands: the nearest candidate inside [`SNAP_PX`] at the current
 /// zoom, or the time itself. The threshold is in pixels, so the snap covers the same distance on
 /// screen at every zoom rather than a fixed number of seconds.
@@ -223,206 +262,12 @@ pub fn snap(time: f64, candidates: &[f64], zoom: f32) -> f64 {
     best.map_or(time, |(_, candidate)| candidate)
 }
 
-/// The times a snap may land on, per the switch: the playhead, the part boundaries, both, or
-/// nothing.
-pub fn snap_candidates(switch: Snap, playhead: f64, edges: &[f64]) -> Vec<f64> {
-    let mut candidates = Vec::new();
-    if switch.wants_playhead() {
-        candidates.push(playhead);
-    }
-    if switch.wants_edges() {
-        candidates.extend_from_slice(edges);
-    }
+/// The times a placed or moved mark may snap to: the playhead and the part boundaries. The
+/// author kept both, so there is no switch left to say which.
+pub fn snap_candidates(playhead: f64, edges: &[f64]) -> Vec<f64> {
+    let mut candidates = vec![playhead];
+    candidates.extend_from_slice(edges);
     candidates
-}
-
-/// Emit the cyclic switch: the variants in order, each with the word the panel draws.
-macro_rules! cycle_switch {
-    ($ty:ident { $($variant:ident => $label:literal),+ $(,)? }) => {
-        impl $ty {
-            pub const ALL: &'static [Self] = &[$(Self::$variant),+];
-
-            pub fn label(self) -> &'static str {
-                match self {
-                    $(Self::$variant => $label),+
-                }
-            }
-
-            pub fn next(self) -> Self {
-                let at = Self::ALL.iter().position(|value| *value == self).unwrap_or(0);
-                Self::ALL[(at + 1) % Self::ALL.len()]
-            }
-        }
-    };
-}
-
-/// The first switch: how a mark is placed, given the left button's existing jobs.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Place {
-    AltClick,
-    ArmedClick,
-    Both,
-}
-cycle_switch!(Place {
-    AltClick => "alt+click",
-    ArmedClick => "armed click",
-    Both => "both",
-});
-
-impl Place {
-    pub fn accepts_alt_click(self) -> bool {
-        matches!(self, Place::AltClick | Place::Both)
-    }
-
-    pub fn accepts_armed_click(self) -> bool {
-        matches!(self, Place::ArmedClick | Place::Both)
-    }
-}
-
-/// The second: what a placed or moved mark snaps to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Snap {
-    Off,
-    Playhead,
-    PartEdges,
-    Both,
-}
-cycle_switch!(Snap {
-    Off => "off",
-    Playhead => "playhead",
-    PartEdges => "part edges",
-    Both => "both",
-});
-
-impl Snap {
-    pub fn wants_playhead(self) -> bool {
-        matches!(self, Snap::Playhead | Snap::Both)
-    }
-
-    pub fn wants_edges(self) -> bool {
-        matches!(self, Snap::PartEdges | Snap::Both)
-    }
-}
-
-/// The third: what deletes a mark. The `delete` key works whatever this says — a switch that can
-/// leave the user with no way to remove a mark would answer nothing.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Delete {
-    Key,
-    AltClick,
-    ContextMenu,
-}
-cycle_switch!(Delete {
-    Key => "key",
-    AltClick => "alt+click",
-    ContextMenu => "context menu",
-});
-
-impl Delete {
-    /// Whether `alt`+click on a mark deletes it instead of placing one over it.
-    pub fn accepts_alt_click(self) -> bool {
-        matches!(self, Delete::AltClick)
-    }
-}
-
-/// The fourth: how the layer being edited is chosen, and whether it also gates the hit test.
-///
-/// The value is called `key cycles` rather than `tab cycles` because on gpui-kit 0.11 plain
-/// `tab` is the Root's focus traversal — a canvas listener never sees it, and a key binding
-/// cannot be released once added. The cycle is bound to `secondary-tab` instead; the finding is
-/// in the README.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LayerSwitch {
-    ClickName,
-    KeyCycles,
-    OnlyArms,
-}
-cycle_switch!(LayerSwitch {
-    ClickName => "click name",
-    KeyCycles => "key cycles",
-    OnlyArms => "only arms",
-});
-
-impl LayerSwitch {
-    pub fn accepts_cycle_key(self) -> bool {
-        matches!(self, LayerSwitch::KeyCycles)
-    }
-
-    /// `only arms` restricts the hit test and placement to the armed layer, so the marks of the
-    /// other layers cannot be grabbed by mistake. The other two values leave every visible layer
-    /// reachable.
-    pub fn only_arms(self) -> bool {
-        matches!(self, LayerSwitch::OnlyArms)
-    }
-}
-
-/// The fifth: where a mark's label is entered.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LabelSwitch {
-    PanelOptional,
-    PromptOnPlace,
-    CanvasDoubleClick,
-}
-cycle_switch!(LabelSwitch {
-    PanelOptional => "panel optional",
-    PromptOnPlace => "prompt on place",
-    CanvasDoubleClick => "canvas double click",
-});
-
-impl LabelSwitch {
-    pub fn prompts_on_place(self) -> bool {
-        matches!(self, LabelSwitch::PromptOnPlace)
-    }
-
-    pub fn edits_on_double_click(self) -> bool {
-        matches!(self, LabelSwitch::CanvasDoubleClick)
-    }
-}
-
-/// The sixth: when a drag of a mark opens its undo step.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DragUndo {
-    /// The egui pass's choice: the step opens on the first real move, so selecting a mark does
-    /// not fill the history with no-ops.
-    FirstMove,
-    /// The step opens with the press, before anything moved, without looking at the outcome.
-    OnPress,
-    /// Nothing is recorded while the pointer is down; the step opens when it comes up, and only
-    /// if the mark moved.
-    OnRelease,
-}
-cycle_switch!(DragUndo {
-    FirstMove => "first move",
-    OnPress => "on press",
-    OnRelease => "on release",
-});
-
-/// The six switches, as the panel draws them. Each is one question of the ticket.
-#[derive(Clone, Copy, Debug)]
-pub struct Switches {
-    pub place: Place,
-    pub snap: Snap,
-    pub delete: Delete,
-    pub layer: LayerSwitch,
-    pub label: LabelSwitch,
-    pub drag_undo: DragUndo,
-    /// The layer a plain click places into, and the one `only arms` restricts to. `None` until
-    /// the first launch picks one.
-    pub armed: Option<usize>,
-}
-
-impl Default for Switches {
-    fn default() -> Self {
-        Self {
-            place: Place::Both,
-            snap: Snap::Off,
-            delete: Delete::Key,
-            layer: LayerSwitch::ClickName,
-            label: LabelSwitch::PanelOptional,
-            drag_undo: DragUndo::FirstMove,
-            armed: Some(0),
-        }
-    }
 }
 
 /// Undo as document snapshots (ADR-0003), over the marks only, because the marks are the only
@@ -461,10 +306,11 @@ impl History {
     }
 }
 
-/// One drag of a mark, and the moment its undo step opens.
+/// One drag of a mark. The undo step opens on the first real move: grabbing a mark handle and letting go
+/// without moving it is a selection, and selecting does not fill the history.
 ///
-/// The pre-drag state is captured on the press whatever the policy says, because a step that opens
-/// at release has to restore what the mark looked like before the pointer moved it.
+/// The pre-drag state is captured on the press, because the step that opens at the first move has
+/// to restore what the mark looked like before the pointer moved it.
 pub struct Drag {
     pub target: Target,
     before: Vec<Layer>,
@@ -473,41 +319,27 @@ pub struct Drag {
 }
 
 impl Drag {
-    pub fn press(
-        target: Target,
-        document: &Document,
-        switch: DragUndo,
-        history: &mut History,
-    ) -> Self {
-        let before = document.layers.to_vec();
-        let opened = switch == DragUndo::OnPress;
-        if opened {
-            history.open(&before);
-        }
+    pub fn press(target: Target, document: &Document, history: &mut History) -> Self {
+        let _ = history;
         Self {
             target,
-            before,
+            before: document.layers.to_vec(),
             moved: false,
-            opened,
+            opened: false,
         }
     }
 
-    /// The pointer really moved the mark. Under `FirstMove` the step opens here, once.
-    pub fn moved(&mut self, switch: DragUndo, history: &mut History) {
-        if switch == DragUndo::FirstMove && !self.opened {
+    /// The pointer really moved the mark: the step opens here, once.
+    pub fn moved(&mut self, history: &mut History) {
+        if !self.opened {
             history.open(&self.before);
             self.opened = true;
         }
         self.moved = true;
     }
 
-    /// The pointer came up. Under `OnRelease` the step opens here, and only if the mark moved.
-    /// Returns whether the mark was dragged at all.
-    pub fn release(mut self, _switch: DragUndo, history: &mut History) -> bool {
-        if self.moved && !self.opened {
-            history.open(&self.before);
-            self.opened = true;
-        }
+    /// The pointer came up. Returns whether the mark was dragged at all.
+    pub fn release(self) -> bool {
         self.moved
     }
 }
@@ -553,19 +385,19 @@ mod tests {
         ])
     }
 
+    fn target(document: &Document, layer: usize, index: usize) -> Target {
+        Target {
+            layer,
+            mark: document.layers[layer].marks[index].id,
+        }
+    }
+
     #[test]
     fn a_label_belongs_to_its_mark_and_survives_a_neighbour() {
         let mut document = document();
-        let middle = Target {
-            layer: 0,
-            mark: document.layers[0].marks[1].id,
-        };
+        let middle = target(&document, 0, 1);
         assert_eq!(document.label_of(middle), Some("turnaround"));
-        let first = Target {
-            layer: 0,
-            mark: document.layers[0].marks[0].id,
-        };
-        assert!(document.delete(first));
+        assert!(document.delete(target(&document, 0, 0)));
         // The moved mark keeps its name: the label is content on the mark, never on the index.
         assert_eq!(document.label_of(middle), Some("turnaround"));
         assert_eq!(document.time_of(middle), Some(20.0));
@@ -582,16 +414,12 @@ mod tests {
     #[test]
     fn the_hit_test_takes_the_nearest_mark_inside_the_tolerance() {
         let document = document();
-        // 6 px at 100 px/s is 0.06 s.
         let tolerance = HIT_PX as f64 / 100.0;
         assert_eq!(
-            target_at(&document, 20.03, tolerance, Some(0), false),
-            Some(Target {
-                layer: 0,
-                mark: document.layers[0].marks[1].id
-            })
+            target_at(&document, 20.03, tolerance),
+            Some(target(&document, 0, 1))
         );
-        assert_eq!(target_at(&document, 20.5, tolerance, Some(0), false), None);
+        assert_eq!(target_at(&document, 20.5, tolerance), None);
     }
 
     #[test]
@@ -599,24 +427,8 @@ mod tests {
         let document = document();
         let coarse = HIT_PX as f64 / 50.0;
         let fine = HIT_PX as f64 / 500.0;
-        assert!(target_at(&document, 20.10, coarse, Some(0), false).is_some());
-        assert!(target_at(&document, 20.10, fine, Some(0), false).is_none());
-    }
-
-    #[test]
-    fn only_arms_restricts_the_hit_test_to_the_armed_layer() {
-        let document = document();
-        let tolerance = HIT_PX as f64 / 100.0;
-        // 15 s is the only mark of layer 1; with layer 0 armed and `only arms` on, it is out of
-        // reach, and the same click under `click name` finds it.
-        assert_eq!(target_at(&document, 15.0, tolerance, Some(0), true), None);
-        assert_eq!(
-            target_at(&document, 15.0, tolerance, Some(0), false),
-            Some(Target {
-                layer: 1,
-                mark: document.layers[1].marks[0].id
-            })
-        );
+        assert!(target_at(&document, 20.10, coarse).is_some());
+        assert!(target_at(&document, 20.10, fine).is_none());
     }
 
     #[test]
@@ -624,7 +436,55 @@ mod tests {
         let mut document = document();
         document.layers[1].visible = false;
         let tolerance = HIT_PX as f64 / 100.0;
-        assert_eq!(target_at(&document, 15.0, tolerance, Some(1), false), None);
+        assert_eq!(target_at(&document, 15.0, tolerance), None);
+    }
+
+    #[test]
+    fn m_places_a_mark_when_nothing_is_under_the_playhead() {
+        let mut document = document();
+        let tolerance = HIT_PX as f64 / 100.0;
+        let outcome = toggle(&mut document, 25.0, tolerance, 1).expect("a layer to place into");
+        assert!(matches!(outcome, Toggle::Placed(_)));
+        assert_eq!(document.count(), 5);
+        assert!(document.layers[1].times().any(|time| time == 25.0));
+    }
+
+    #[test]
+    fn m_takes_away_the_mark_it_lands_on() {
+        let mut document = document();
+        let tolerance = HIT_PX as f64 / 100.0;
+        let expected = target(&document, 0, 1);
+        let outcome = toggle(&mut document, 20.02, tolerance, 0).expect("a layer");
+        assert_eq!(outcome, Toggle::Deleted(expected));
+        assert_eq!(document.count(), 3);
+        // And a second press, now on an empty spot, places instead of deleting again.
+        let outcome = toggle(&mut document, 20.02, tolerance, 0).expect("a layer");
+        assert!(matches!(outcome, Toggle::Placed(_)));
+        assert_eq!(document.count(), 4);
+    }
+
+    #[test]
+    fn the_toggle_let_go_of_a_mark_further_than_the_tolerance() {
+        let mut document = document();
+        // 8 px at 100 px/s is 0.08 s, so 20.2 s is a different place.
+        let tolerance = HIT_PX as f64 / 100.0;
+        let outcome = toggle(&mut document, 20.2, tolerance, 0).expect("a layer");
+        assert!(matches!(outcome, Toggle::Placed(_)));
+        assert_eq!(document.count(), 5);
+    }
+
+    #[test]
+    fn a_mark_on_a_part_break_belongs_to_the_line_that_ends_there() {
+        // Two rows: [10, 20] and [20, 30]. The mark at 20 is drawn on the first one, at its right
+        // edge, and not at the left edge of the row that starts on it.
+        assert!(on_line(10.0, 20.0, false, 20.0));
+        assert!(!on_line(20.0, 30.0, true, 20.0));
+        assert!(on_line(10.0, 20.0, false, 19.9));
+        assert!(on_line(20.0, 30.0, false, 25.0));
+        assert!(on_line(20.0, 30.0, true, 30.0), "the last line keeps its end");
+        // The break is only shared when the previous row is painted: the first visible row of the
+        // stack takes the mark back, so it cannot vanish with the row above it.
+        assert!(on_line(20.0, 30.0, false, 20.0));
     }
 
     #[test]
@@ -640,79 +500,37 @@ mod tests {
     }
 
     #[test]
-    fn the_snap_switch_chooses_the_candidates() {
-        let playhead = 5.0;
-        let edges = [12.0, 34.0];
-        assert!(snap_candidates(Snap::Off, playhead, &edges).is_empty());
-        assert_eq!(snap_candidates(Snap::Playhead, playhead, &edges), vec![5.0]);
+    fn the_snap_offers_the_playhead_and_the_part_edges() {
         assert_eq!(
-            snap_candidates(Snap::PartEdges, playhead, &edges),
-            vec![12.0, 34.0]
-        );
-        assert_eq!(
-            snap_candidates(Snap::Both, playhead, &edges),
+            snap_candidates(5.0, &[12.0, 34.0]),
             vec![5.0, 12.0, 34.0]
         );
     }
 
     #[test]
-    fn the_place_switch_says_which_click_places() {
-        assert!(Place::AltClick.accepts_alt_click());
-        assert!(!Place::AltClick.accepts_armed_click());
-        assert!(Place::ArmedClick.accepts_armed_click());
-        assert!(!Place::ArmedClick.accepts_alt_click());
-        assert!(Place::Both.accepts_alt_click());
-        assert!(Place::Both.accepts_armed_click());
-    }
-
-    #[test]
-    fn a_drag_opens_its_undo_step_where_the_switch_says() {
-        for switch in [DragUndo::FirstMove, DragUndo::OnPress, DragUndo::OnRelease] {
-            let mut document = document();
-            let mut history = History::default();
-            let target = Target {
-                layer: 0,
-                mark: document.layers[0].marks[0].id,
-            };
-            let mut drag = Drag::press(target, &document, switch, &mut history);
-            if switch == DragUndo::FirstMove {
-                assert_eq!(history.depth(), 0, "no step before the mark moves");
-            }
-            if switch == DragUndo::OnPress {
-                assert_eq!(history.depth(), 1, "the press opens the step");
-            }
-            document.move_to(target, 12.0);
-            drag.moved(switch, &mut history);
-            let after_move = usize::from(switch != DragUndo::OnRelease);
-            assert_eq!(history.depth(), after_move, "{switch:?} during the drag");
-            assert!(drag.release(switch, &mut history));
-            assert_eq!(history.depth(), 1, "{switch:?} opens exactly one step");
-        }
+    fn a_drag_opens_one_undo_step_at_its_first_move() {
+        let mut document = document();
+        let mut history = History::default();
+        let first = target(&document, 0, 0);
+        let mut drag = Drag::press(first, &document, &mut history);
+        assert_eq!(history.depth(), 0, "no step before the mark moves");
+        document.move_to(first, 12.0);
+        drag.moved(&mut history);
+        assert_eq!(history.depth(), 1);
+        // Every later move of the same drag lands in the step already open.
+        document.move_to(first, 13.0);
+        drag.moved(&mut history);
+        assert_eq!(history.depth(), 1);
+        assert!(drag.release());
     }
 
     #[test]
     fn selecting_a_mark_without_moving_it_fills_no_history() {
-        for switch in [DragUndo::FirstMove, DragUndo::OnRelease] {
-            let document = document();
-            let mut history = History::default();
-            let target = Target {
-                layer: 0,
-                mark: document.layers[0].marks[0].id,
-            };
-            let drag = Drag::press(target, &document, switch, &mut history);
-            assert!(!drag.release(switch, &mut history));
-            assert_eq!(history.depth(), 0, "{switch:?} records no selection");
-        }
-        // `on press` is the value that pays for its simplicity with exactly that no-op.
         let document = document();
         let mut history = History::default();
-        let target = Target {
-            layer: 0,
-            mark: document.layers[0].marks[0].id,
-        };
-        let drag = Drag::press(target, &document, DragUndo::OnPress, &mut history);
-        assert!(!drag.release(DragUndo::OnPress, &mut history));
-        assert_eq!(history.depth(), 1);
+        let drag = Drag::press(target(&document, 0, 0), &document, &mut history);
+        assert!(!drag.release());
+        assert_eq!(history.depth(), 0);
     }
 
     #[test]
@@ -720,10 +538,7 @@ mod tests {
         let mut document = document();
         let mut history = History::default();
         history.open(&document.layers);
-        let first = Target {
-            layer: 0,
-            mark: document.layers[0].marks[0].id,
-        };
+        let first = target(&document, 0, 0);
         assert!(document.delete(first));
         assert_eq!(document.count(), 3);
 
@@ -738,11 +553,7 @@ mod tests {
         let mut document = document();
         let mut history = History::default();
         history.open(&document.layers);
-        let first = Target {
-            layer: 0,
-            mark: document.layers[0].marks[0].id,
-        };
-        document.delete(first);
+        document.delete(target(&document, 0, 0));
         document.layers = history.undo(&document.layers).expect("a step to undo");
         assert_eq!(history.redo_depth(), 1);
 

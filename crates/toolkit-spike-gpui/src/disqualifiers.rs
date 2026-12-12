@@ -41,7 +41,7 @@ fn open(
                 ..Default::default()
             },
             cx,
-            |_, cx| cx.new(|cx| WaveformView::new(peaks::synthetic(60.0, 42), cx)),
+            |window, cx| cx.new(|cx| WaveformView::new(peaks::synthetic(60.0, 42), window, cx)),
         )
         .expect("open a test window");
         (handle.downcast::<Root>().expect("Base Root"), view)
@@ -183,8 +183,8 @@ fn a_screenshot_needs_no_window_on_screen() {
     );
     cx.update(gpui_kit::init);
     let handle = cx
-        .open_window(size(px(1024.0), px(640.0)), |_, cx| {
-            cx.new(|cx| WaveformView::new(peaks::synthetic(60.0, 42), cx))
+        .open_window(size(px(1024.0), px(640.0)), |window, cx| {
+            cx.new(|cx| WaveformView::new(peaks::synthetic(60.0, 42), window, cx))
         })
         .expect("open a headless window");
     cx.update_window(handle.into(), |_, window, cx| window.render_frame(cx))
@@ -225,8 +225,8 @@ fn a_selection_shows_in_a_headless_shot() {
         std::rc::Rc::new(std::cell::RefCell::new(None));
     let slot_in_window = slot.clone();
     let handle = cx
-        .open_window(size(px(1024.0), px(640.0)), move |_, cx| {
-            let view = cx.new(|cx| WaveformView::new(peaks::synthetic(60.0, 42), cx));
+        .open_window(size(px(1024.0), px(640.0)), move |window, cx| {
+            let view = cx.new(|cx| WaveformView::new(peaks::synthetic(60.0, 42), window, cx));
             *slot_in_window.borrow_mut() = Some(view.clone());
             view
         })
