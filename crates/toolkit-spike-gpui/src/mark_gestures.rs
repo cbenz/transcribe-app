@@ -137,7 +137,7 @@ impl Pointer {
 
 /// A point on the first row with no mark within twice the hit tolerance. Found by asking the view,
 /// not by hardcoding one: a pointer past a line's right edge clamps to the line's end, and part
-/// starts carry seeded marks, so a fixed pixel was empty in one fixture and on a bead in the next.
+/// starts carry seeded marks, so a fixed pixel was empty in one fixture and on a mark handle in the next.
 /// The press that finds it also seeks there and deselects, which the tests below lean on.
 fn empty_spot(
     cx: &mut TestAppContext,
@@ -180,7 +180,7 @@ fn empty_spot(
 }
 
 /// Seek with a click, then place with `m`: the mark lands on the playhead, which is where the
-/// click put it, so pressing the same point again lands on the bead.
+/// click put it, so pressing the same point again lands on the mark handle.
 fn place_at_playhead(cx: &mut TestAppContext, handle: AnyWindowHandle, at: Point<Pixels>) {
     cx.update_window(handle, |_, window, cx| {
         Pointer::down(window, cx, at, Modifiers::default());
@@ -282,7 +282,7 @@ fn the_right_button_names_only_the_mark_under_it(cx: &mut TestAppContext) {
         .unwrap();
     assert!(
         view.read_with(cx, |view, _| view.menu_target()).is_some(),
-        "the bead under the pointer names its mark"
+        "the mark handle under the pointer names its mark"
     );
 
     // Far from the mark the pointer is, again, over nothing.
@@ -322,7 +322,7 @@ fn a_drag_moves_a_mark_and_undo_puts_it_back(cx: &mut TestAppContext) {
         .expect("a time");
     let moved_to = point(px(f32::from(at.x) + 40.0), at.y);
 
-    // Grab the mark where it is and drag it: the press has to land on the bead, which it does
+    // Grab the mark where it is and drag it: the press has to land on the mark handle, which it does
     // because the mark is exactly where it was just placed.
     cx.update_window(handle, |_, window, cx| {
         Pointer::down(window, cx, at, Modifiers::default());
@@ -417,10 +417,10 @@ fn c_centres_the_playhead(cx: &mut TestAppContext) {
     );
 }
 
-/// A double click on the bead opens the field over it, on the canvas, and `enter` commits: the
+/// A double click on the mark handle opens the field over it, on the canvas, and `enter` commits: the
 /// author wanted the editor where the action happened, not in the far panel.
 #[gpui_kit::test]
-fn a_double_click_on_the_bead_opens_the_field_over_it(cx: &mut TestAppContext) {
+fn a_double_click_on_the_mark_handle_opens_the_field_over_it(cx: &mut TestAppContext) {
     let (handle, view) = open(cx);
     cx.update_window(handle, |_, window, cx| window.render_frame(cx))
         .unwrap();

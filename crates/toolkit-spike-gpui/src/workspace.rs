@@ -231,7 +231,7 @@ impl DocPanel {
         }));
 
         // The panel's field follows the view, but only while the panel is the surface that opened
-        // it: a double click on the bead opens the canvas's own field instead.
+        // it: a double click on the mark handle opens the canvas's own field instead.
         panel._spike_subscription = Some(cx.observe_in(&spike, window, |this, spike, window, cx| {
             let on_canvas = spike.read(cx).edit_on_canvas();
             let editing = spike.read(cx).editing().filter(|_| !on_canvas);

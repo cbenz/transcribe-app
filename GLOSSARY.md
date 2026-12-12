@@ -12,8 +12,15 @@ hard to transcribe. Layers are shown and hidden independently.
 _Avoid_: track, group, category
 
 **Mark**:
-A single instant on the recording, belonging to one layer, placed by clicking.
+A single instant on the recording, belonging to one layer, placed at the playhead.
 _Avoid_: marker, cue, point, bookmark
+
+**Mark handle**:
+The small disc drawn on the waveform at a mark's timecode: what the pointer aims at, what a drag
+moves, and what a click selects. Its label sits beside it — the handle is where the mark is, the
+label is what it is called. One break the handle has to survive: a mark on a part boundary is drawn
+as half a disc on each side of the break, so it stays visible whichever part you look at.
+_Avoid_: bead, dot, pin, bubble
 
 **Span**:
 The interval opened by a mark. Its end is either the next mark of the same layer or an

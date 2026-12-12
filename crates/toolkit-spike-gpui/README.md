@@ -71,11 +71,11 @@ answered; this build carries the answers, not the comparison, so the six switche
 | Question | Answer |
 |---|---|
 | how a mark is placed | `m` at the playhead, and nothing else: no `alt+click`, no placing click, and no field opening on the way — a placement is mute |
-| what `m` does on a mark | it toggles: within 8 px of a bead it deletes it instead of stacking a second one |
+| what `m` does on a mark | it toggles: within 8 px of a mark handle it deletes it instead of stacking a second one |
 | what a mark snaps to | the playhead and the part edges, both, within 8 px — except the candidate a dragged mark was grabbed on |
 | what deletes a mark | `suppr`, and the right button's `Delete mark` on a mark |
 | how the layer being edited is chosen | the marks panel's layer tab: it filters the list, shows the layer alone and arms it |
-| where the label is entered | over the bead: a double click on the canvas opens the field there; `rename` in the panel opens one in the row; `enter` or leaving the field commits |
+| where the label is entered | over the mark handle: a double click on the canvas opens the field there; `rename` in the panel opens one in the row; `enter` or leaving the field commits |
 | when a drag opens its undo step | at its first real move |
 
 **Two dock panels, not one.** `Structure` and `Marks` sit beside each other, the way `#8` placed
@@ -85,17 +85,17 @@ effects, plus one per layer; a layer tab arms that layer and shows it alone on t
 brings every layer back. A row is the label, `rename`, `×` and the timecode. `Structure` is one row
 per part occurrence, numbered, timecode at the right.
 
-**The label field opens where the click happened.** A double click on a bead puts the field over
+**The label field opens where the click happened.** A double click on a mark handle puts the field over
 it, on the canvas; `rename` in the panel puts one in the row. One undo step per commit.
 
 **Finding a mark.** A mark is 7 px wide, so seeking to it is not the same as seeing it: a seek and
 the right button's `Show in panel` flash it — three rings that grow and fade over 1.4 s — and
 `Show in panel` selects the row as well.
 
-**On the canvas**, a press on a bead wins over the waveform: the bead gains a thicker ring in the
-layer's own colour, the mark drags, and the press ends any live range. A press on the empty
+**On the canvas**, a press on a mark handle wins over the waveform: the handle gains a thicker ring
+in the layer's own colour, the mark drags, and the press ends any live range. A press on the empty
 waveform seeks *and* drops the selection, and `escape` drops it from the keyboard. The right button
-names only the bead under the pointer, so the menu does not open over empty canvas; its items are
+names only the mark handle under the pointer, so the menu does not open over empty canvas; its items are
 `Show in panel` and `Delete mark`, and `suppr` dismisses the menu it was opened from. `ctrl+z` undoes
 and `ctrl+shift+z` redoes the marks only, as document snapshots — the session (playhead, range,
 loop) is never undone.
@@ -161,16 +161,15 @@ Worth knowing before trusting a screenshot:
   egui pass had the same finding. A key *binding* can claim it (`secondary-tab`), which the previous
   build did, but 0.11 cannot release a binding again and the answer to the layer question turned out
   to be the panel's tabs, not a key. Both the cycle and its two bindings are gone.
-- **A hit test has to be in pixels, not seconds.** The bead is 7 px wide at every zoom, so the
+- **A hit test has to be in pixels, not seconds.** The mark handle is 7 px wide at every zoom, so the
   tolerance and the snap threshold are `HIT_PX / zoom` and `SNAP_PX / zoom`; a fixed number of
-  seconds would make the bead ungrabbable at fit zoom and a trap at a fine one.
+  seconds would make the mark handle ungrabbable at fit zoom and a trap at a fine one.
 - **The mark's ring and the range band can coexist.** They answer different questions — where the
   next command applies, and what will be looped or zoomed — and the ring reads on a saturated part
   colour where a band does not. Whether a mark needs a *selection* separate from the ring is the
   ticket's own question; the prototype gives it the ring only.
-- **A press on a mark must end the range.** With `armed click`, pressing a bead is a grab, not a
-  seek, and leaving the old band alive makes two selections disagree about what the next command
-  acts on.
+- **A press on a mark must end the range.** Pressing a mark handle is a grab, not a seek, and
+  leaving the old band alive makes two selections disagree about what the next command acts on.
 - **A label field that asks for the rest of its row widens a resizable dock panel.** The field is
   `w(px(150.0))` and `flex_none()`, not `flex_1()` — the same finding as in the egui pass, and the
   dock reproduces it exactly.
@@ -182,15 +181,15 @@ Worth knowing before trusting a screenshot:
   part, where the author read it as vanished. `marks::on_line` decides it, and it takes a
   `continued` flag for the row that opens the visible stack: otherwise the mark disappears when the
   row it belongs to scrolls out of view.
-- **Half a bead on each side of a break.** A mark sitting on a part break is drawn as two half
+- **Half a mark handle on each side of a break.** A mark sitting on a part break is drawn as two half
   discs, the left one at the right edge of the row that stops there and the right one at the left
   edge of the row that picks up. Drawing it wholly on one row made a mark dragged onto a break look
   like it had jumped into the neighbouring part.
-- **The bead's selection ring is two rounded quads, not a stroke.** The window paints quads and
+- **The mark handle's selection ring is two rounded quads, not a stroke.** The window paints quads and
   paths, and a hollow ring in the layer's own colour is an outer disc plus an inner disc in the
   casing colour. The white square the first pass drew is gone; the ring keeps the hue, which was
   the author's ask.
-- **The context menu hangs off the canvas, not off the bead.** A bead is painted geometry, not an
+- **The context menu hangs off the canvas, not off the mark handle.** A mark handle is painted geometry, not an
   element, so the menu cannot be attached to it. The right press records the mark it hit and the
   menu builder returns its items only when there is one — an empty `PopupMenu` renders nothing, so
   the menu does not open over empty canvas.

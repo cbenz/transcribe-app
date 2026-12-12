@@ -182,7 +182,7 @@ pub struct WaveformView {
     empty: bool,
 }
 
-/// Where a label is being typed. The canvas opens a field over the bead, the panel opens one in
+/// Where a label is being typed. The canvas opens a field over the mark handle, the panel opens one in
 /// its row; the same mark can be renamed from either, so the view records which one asked.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum EditSurface {
@@ -410,7 +410,7 @@ impl WaveformView {
             .to_owned()
     }
 
-    /// Open a field on a mark. Double clicking the bead asks for the canvas's, the panel's pencil
+    /// Open a field on a mark. Double clicking the mark handle asks for the canvas's, the panel's pencil
     /// for the panel's.
     pub fn begin_edit(&mut self, target: Target, surface: EditSurface) {
         self.selected = Some(target);
@@ -434,9 +434,9 @@ impl WaveformView {
         self.edit_surface = None;
     }
 
-    /// Where the bead of a mark is, in the canvas's own coordinates: the field the canvas opens
+    /// Where the mark handle of a mark is, in the canvas's own coordinates: the field the canvas opens
     /// sits above it.
-    fn bead_position(&self, target: Target) -> Option<(f32, f32)> {
+    fn mark_handle_position(&self, target: Target) -> Option<(f32, f32)> {
         let time = self.document.time_of(target)?;
         let index = layout::line_index_at(&self.lines, time)?;
         let line = self.lines.get(index)?;
@@ -554,7 +554,7 @@ impl WaveformView {
         match outcome {
             Some(marks::Toggle::Placed(target)) => {
                 // Mute: a mark is placed and selected, and nothing takes the caret. The name is
-                // given later, by a double click on the bead or from the panel.
+                // given later, by a double click on the mark handle or from the panel.
                 self.selected = Some(target);
                 self.spotlight(target);
             }
@@ -746,7 +746,7 @@ impl WaveformView {
 
     /// Snapping while a mark is dragged, minus the candidate it was grabbed on.
     ///
-    /// A bead often sits on the playhead; without this the snap threshold pulled it straight back,
+    /// A mark handle often sits on the playhead; without this the snap threshold pulled it straight back,
     /// so a one-pixel drag refused to happen. The playhead a mark started on is not a target, the
     /// part edges still are.
     fn snapped_drag(&self, time: f64) -> f64 {
@@ -1159,8 +1159,8 @@ impl Render for WaveformView {
             self.label.update(cx, |state, cx| state.focus(window, cx));
         }
         let field = self.editing.filter(|_| self.edit_on_canvas()).and_then(|target| {
-            let (x, y) = self.bead_position(target)?;
-            // Above the bead when there is room, below it otherwise, and never off the canvas:
+            let (x, y) = self.mark_handle_position(target)?;
+            // Above the mark handle when there is room, below it otherwise, and never off the canvas:
             // a mark at the very start of the piece put the field half outside the window.
             let width = self
                 .canvas_bounds

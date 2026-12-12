@@ -306,7 +306,7 @@ impl History {
     }
 }
 
-/// One drag of a mark. The undo step opens on the first real move: grabbing a bead and letting go
+/// One drag of a mark. The undo step opens on the first real move: grabbing a mark handle and letting go
 /// without moving it is a selection, and selecting does not fill the history.
 ///
 /// The pre-drag state is captured on the press, because the step that opens at the first move has

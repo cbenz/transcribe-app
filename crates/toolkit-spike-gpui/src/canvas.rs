@@ -17,7 +17,7 @@ use crate::palette::{Color32, Palette, rgba};
 use crate::peaks::Peaks;
 
 /// Vertical gap between two cards of the stack, and the inset of a block inside its card: the
-/// parts read as beads on a rail rather than as a continuous surface.
+/// parts read as blocks on a rail rather than as a continuous surface.
 const GAP: f32 = 2.0;
 const INSET: f32 = 2.0;
 /// Block corner radius, from the #7 answer.
@@ -107,7 +107,7 @@ impl Scene {
         self.push_path(builder, colour);
     }
 
-    /// Half a disc, flat side on the canvas edge: the half of a mark's bead that a line break cuts
+    /// Half a disc, flat side on the canvas edge: the half of a mark handle that a line break cuts
     /// off. `right` keeps the half that lies after the break.
     fn half_disc(&mut self, cx: f32, cy: f32, radius: f32, right: bool, colour: Color32) {
         let mut builder = PathBuilder::fill();
@@ -329,7 +329,7 @@ pub fn build(state: &ViewState, origin: Point<Pixels>, width: f32, height: f32) 
             });
         }
 
-        // 4. The marks: a bead on the line with a hairline under it, the bead cased so it reads on
+        // 4. The marks: a mark handle on the line with a hairline under it, cased so it reads on
         //    a saturated block. The selected one carries a thicker ring in the layer's own colour,
         //    not a white square around it: the author rejected the square, and a ring that keeps
         //    the hue still reads on a part colour (#11).
@@ -369,8 +369,8 @@ pub fn build(state: &ViewState, origin: Point<Pixels>, width: f32, height: f32) 
                     alpha_mix(layer.color, palette.surface, 0.45),
                 );
                 if selected {
-                    // Two discs, drawn before the bead: the outer one is the mark's colour and the
-                    // inner one the casing, which leaves a thick coloured stroke around the bead
+                    // Two discs, drawn before the mark handle: the outer one is the mark's colour and the
+                    // inner one the casing, which leaves a thick coloured stroke around the mark handle
                     // without changing its fill.
                     scene.rounded(x - 7.0, card_top - 2.0, 14.0, 14.0, 7.0, layer.color);
                     scene.rounded(x - 5.0, card_top, 10.0, 10.0, 5.0, casing);
@@ -621,7 +621,7 @@ fn part_colour(state: &ViewState, occurrence: usize) -> Color32 {
     state.structure.color_of(occurrence)
 }
 
-/// Between a colour and the surface: the casing of a bead, the veil over an ignored part.
+/// Between a colour and the surface: the casing of a mark handle, the veil over an ignored part.
 fn alpha_mix(colour: Color32, surface: Color32, towards_surface: f32) -> Color32 {
     let mix = |a: u8, b: u8| (a as f32 * (1.0 - towards_surface) + b as f32 * towards_surface) as u8;
     Color32::from_rgb(
