@@ -132,6 +132,10 @@ _Avoid_: project, work file, save file
 A named action the user triggers from a key, a button or the palette. It has an identity, a label, its shortcuts and its availability, and holds no state.
 _Avoid_: action, operation, handler
 
+**Shortcut**:
+The keystroke that runs a `Command`. Its defaults are compiled in; a user's changes are overrides kept in a settings file, never in the project file.
+_Avoid_: binding, keybinding, hotkey, keymap, raccourci
+
 **Edit**:
 The record of one change to the document, as the history keeps it; undoing it restores the document to the state before it.
 _Avoid_: command, transaction, changeset
