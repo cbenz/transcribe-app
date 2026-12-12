@@ -9572,6 +9572,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "waveform-attacks"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "gpui-kit",
+ "image",
+ "symphonia",
+]
+
+[[package]]
 name = "waveform-prototype"
 version = "0.1.0"
 dependencies = [

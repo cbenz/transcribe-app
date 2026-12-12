@@ -9,7 +9,7 @@ Rust, desktop (Linux, macOS, Windows), MIT, no paid licence anywhere in the stac
 ## Status
 
 The app binary does not exist yet. `docs/spec/v1.md` is being assembled ([#26](https://github.com/cbenz/transcribe-app/issues/26)), steered by the
-map issue ([#1](https://github.com/cbenz/transcribe-app/issues/1)). What runs today is the shared audio engine and three prototypes
+map issue ([#1](https://github.com/cbenz/transcribe-app/issues/1)). What runs today is the shared audio engine and four prototypes
 built to settle decisions the spec depends on.
 
 ## Workspace
@@ -20,6 +20,7 @@ built to settle decisions the spec depends on.
 | `crates/stretch-bench` | egui bench that chose the engine lineup; also the headless report that produces the numbers quoted in the ADRs | throwaway |
 | `crates/waveform-prototype` | egui prototype of the multi-line waveform and the workspace layout | throwaway |
 | `crates/toolkit-spike-gpui` | the same screen ported to `gpui-kit` for the toolkit decision | throwaway |
+| `crates/waveform-attacks` | `gpui-kit` prototype of the waveform under a beat grid, for the drawing decision | throwaway |
 
 `crates/app` is where the application lands once the spec is published. `AGENTS.md` lists the rules
 for working in the prototypes: no code is promoted out of them, and each crate's README is the
@@ -43,7 +44,7 @@ Issues and the map live on GitHub, `cbenz/transcribe-app`.
 ## Building
 
 ```sh
-cargo build                    # engine + the three prototypes
+cargo build                    # engine + the four prototypes
 cargo test -p engine           # engine tests
 ```
 
