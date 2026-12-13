@@ -24,7 +24,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use anyhow::{Context, Result};
-use canvas::{GridMode, Look, Variant};
+use canvas::{BarNumbers, GridMode, Look, Variant};
 use gpui_kit::{AppContext as _, WindowBounds, WindowOptions};
 
 struct Args {
@@ -33,6 +33,7 @@ struct Args {
     line_height: f32,
     variant: Variant,
     grid_mode: GridMode,
+    bar_numbers: BarNumbers,
     look: Look,
     bpm: Option<f64>,
     offset: Option<f64>,
@@ -69,10 +70,12 @@ fn main() -> Result<()> {
     let options = view::Options {
         variant: args.variant,
         grid_mode: args.grid_mode,
+        bar_numbers: args.bar_numbers,
         look: args.look,
         zoom: args.zoom,
         line_height: args.line_height,
         scroll: 0.0,
+        pointer: None,
     };
     let window = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(gpui_kit::Bounds {
@@ -102,7 +105,8 @@ fn parse() -> Result<Args> {
         zoom: 60.0,
         line_height: 96.0,
         variant: Variant::EnvelopeBody,
-        grid_mode: GridMode::Over,
+        grid_mode: GridMode::Ticks,
+        bar_numbers: BarNumbers::Hover,
         look: Look::Plain,
         bpm: None,
         offset: None,
@@ -138,6 +142,14 @@ fn parse() -> Result<Args> {
                     "blocks" => Look::Blocks,
                     "plain" => Look::Plain,
                     other => anyhow::bail!("unknown look {other}"),
+                }
+            }
+            "--numbers" => {
+                parsed.bar_numbers = match value("--numbers")?.as_str() {
+                    "always" => BarNumbers::Always,
+                    "hover" => BarNumbers::Hover,
+                    "never" => BarNumbers::Never,
+                    other => anyhow::bail!("unknown bar numbering {other}"),
                 }
             }
             "--bpm" => parsed.bpm = Some(value("--bpm")?.parse()?),

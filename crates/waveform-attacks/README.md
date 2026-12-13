@@ -14,23 +14,25 @@ It is a GPUI Kit app, not egui: [#11](https://github.com/cbenz/transcribe-app/is
 ## Run
 
 ```sh
-cargo run --release -p waveform-attacks                       # Erroll Garner – Like It Is (2:48)
+cargo run --release -p waveform-attacks                       # Erroll Garner – Like It Is (2:48), ticks, numbers on hover
 cargo run --release -p waveform-attacks -- piece.m4a          # any file symphonia reads
 cargo run --release -p waveform-attacks -- --info             # duration, rate, the guessed grid
-cargo run --release -p waveform-attacks -- --zoom 240 --variant 3 --look plain
+cargo run --release -p waveform-attacks -- --zoom 240 --grid over --numbers always
 cargo test -p waveform-attacks                                # writes the screenshot matrix
 ```
 
-The window opens on the kept drawing: envelope and body in two colours, on the plain dark
-surface, grid over the signal. Every other candidate is one key away, including the rejected
-ones, which stay in the crate so a reader can see why they lost; the header states the state a
-screenshot is in — bpm, whose grid it is, zoom, and how many pixels a beat and a bar take.
+The window opens on the kept drawing: envelope and body in two colours, on the plain dark surface,
+the grid as ticks in each card's top margin, the bar number written on hover. Every other
+candidate is one key away, including the rejected ones, which stay in the crate so a reader can
+see why they lost; the header states the state a screenshot is in — bpm, whose grid it is, zoom,
+numbering, and how many pixels a beat and a bar take.
 
 | Key | Effect |
 |---|---|
 | `1` `2` | envelope · envelope + body — with the body switch off, then on |
 | `3` `4` `5` | attack ink · follower · bands — the rejected experiments |
 | `g` | grid: over the signal → under it → as a background band → as ticks in the top margin → off |
+| `n` | bar numbers: always → on hover → never |
 | `l` | look: Blocks (the #7 look) ↔ Plain (the reference look) |
 | `[` `]` | zoom out, in |
 | `j` `k` | scroll a line down, up |
@@ -53,8 +55,9 @@ pixels the app drew, halved back from the renderer's device scale.
 | `variant-onsets` | rejected: the envelope plus a full-height mark wherever onset strength clears 60 % |
 | `variant-follower` | rejected: a fast-attack, slow-release follower as the silhouette |
 | `variant-bands` | rejected: energy over 2 kHz outside, under 200 Hz inside |
-| `grid-under`, `grid-band`, `grid-ticks`, `grid-off` | where the grid goes; the over case is `variant-both` |
+| `grid-over`, `grid-under`, `grid-band`, `grid-off` | the other four places the grid can go; ticks is what `variant-*` shows |
 | `ticks-240` | ticks at 240 px/s, where a bar is 439 px and a beat 110 px |
+| `numbers-always`, `numbers-hover`, `numbers-never` | the three values of the numbering setting |
 | `kept-240`, `kept-600` | the kept drawing at 240 and 600 px/s, where a bar is 439 and 1098 px |
 | `blocks-60`, `blocks-240` | the #7 look beside it, same estimator |
 | `envelope-240`, `follower-240` | the two estimators on the same note attack |
@@ -120,22 +123,25 @@ separation orange-against-blue gives is gone. The parts also compete with the si
 attention, and the grid lines vanish over the pale backgrounds. Keep Blocks for the parts; the
 signal wants a plain surface when it has to carry two meanings.
 
-The grid reads best over the signal. Under the blocks it is invisible, since the blocks are
-opaque, and as a background band it is a faint stripe that the signal covers exactly where the
-eye needs it (`grid-under`, `grid-band`). Over the signal, bars at 27–36 % white and beats at
-13–18 % read against black and against both signal colours without competing with them. Bars
-appear from 10 px of spacing, beats from 26 px; below that the beat lines turn into texture and
-only bars are drawn (`grid_lines`).
+The grid goes in the top margin. A bar keeps a 9 px mark and a beat 4 px, both at the top of each
+card, so the only vertical lines that cross the waveform are the attacks themselves. That is the
+comparison the ticket is about, made unambiguous: an attack and a beat cannot be mistaken for one
+another when only one of them is a full-height line. It costs a travel: to read whether a beat
+lands on a rise, the eye goes from the margin down through a 96 px card, where a line over the
+signal runs into the attack and the judgement is immediate.
 
-Ticks in the top margin are the second-best placement and the cleanest picture (`grid-ticks`). A
-bar keeps a 9 px mark, a beat 4 px, both in the card's top margin, so the only vertical lines that
-cross the waveform are the attacks themselves, which is exactly the comparison the ticket is
-about: an attack and a beat cannot be confused when only one of them is a full-height line. What
-it costs is distance. To read whether a beat lands on a rise, the eye travels from the margin down
-through the card, and at a 96 px line that trip is long enough that the two edges no longer sit in
-one glance; over the signal, the line runs into the attack and the judgement is immediate. Worth
-keeping as a mode, and as the one to try on a signal-focused surface where the structure matters
-less.
+Over the signal is the other good placement (`grid-over`), and the one to reach for when that
+immediate reading matters more than the clean picture: bars at 27–36 % white and beats at 13–18 %
+read against black and against both signal colours. Under the blocks the grid is invisible, since
+the blocks are opaque; as a background band it is a faint stripe that the signal covers exactly
+where the eye needs it. Both are kept as modes and neither is the default.
+
+Bars appear from 10 px of spacing, beats from 26; below that the beat lines turn into texture and
+only bars are drawn (`grid_lines`). Bar numbers sit in the margin beside their tick: `always`
+writes one per bar and halves the step while a bar is narrower than 34 px, so labels stop
+colliding; `on hover` writes the bar the pointer is over and nothing else, which needs no room at
+all and is the default; `never` leaves the margin to the ticks. At 60 px/s a bar is 110 px, so
+`always` is readable there and only gets crowded on a short line or far out.
 
 ## The grid is a guess, and the drawing does not depend on it
 

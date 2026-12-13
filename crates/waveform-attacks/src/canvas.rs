@@ -22,6 +22,10 @@ pub const BAR_MIN_PX: f32 = 10.0;
 const TICK_TOP: f32 = 2.0;
 const BAR_TICK: f32 = 9.0;
 const BEAT_TICK: f32 = 4.0;
+/// A bar number needs this much room beside its neighbours, or every other bar is numbered, and
+/// so on by halves.
+const NUMBER_MIN_PX: f32 = 34.0;
+const NUMBER_SIZE: f32 = 9.0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Variant {
@@ -69,6 +73,34 @@ impl GridMode {
     }
 }
 
+/// Whether the bar number is written beside its tick, and when.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum BarNumbers {
+    /// Every bar that has room for a label.
+    Always,
+    /// Only the bar under the pointer, so the margin stays quiet until it is asked.
+    Hover,
+    Never,
+}
+
+impl BarNumbers {
+    pub fn next(self) -> Self {
+        match self {
+            BarNumbers::Always => BarNumbers::Hover,
+            BarNumbers::Hover => BarNumbers::Never,
+            BarNumbers::Never => BarNumbers::Always,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            BarNumbers::Always => "always",
+            BarNumbers::Hover => "on hover",
+            BarNumbers::Never => "never",
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Look {
     /// The #7 look: saturated part blocks strung on a rail, a dark waveform on them.
@@ -108,12 +140,25 @@ pub struct ViewState {
     pub scroll: f32,
     pub variant: Variant,
     pub grid_mode: GridMode,
+    pub bar_numbers: BarNumbers,
     pub look: Look,
+    /// The pointer in canvas pixels, when it is over the canvas: the bar-number hover reads it.
+    pub pointer: Option<(f32, f32)>,
+}
+
+/// A string placed in the scene. Text is not a paint primitive: it is shaped at paint time.
+pub struct Label {
+    pub x: f32,
+    pub y: f32,
+    pub size: f32,
+    pub text: String,
+    pub colour: Rgba,
 }
 
 pub struct Scene {
     pub quads: Vec<(Bounds<Pixels>, Corners<Pixels>, Rgba)>,
     pub paths: Vec<(Path, Rgba)>,
+    pub labels: Vec<Label>,
     origin: Point<Pixels>,
 }
 
@@ -122,6 +167,7 @@ impl Scene {
         Self {
             quads: Vec::new(),
             paths: Vec::new(),
+            labels: Vec::new(),
             origin,
         }
     }
@@ -155,12 +201,33 @@ impl Scene {
     }
 }
 
-pub fn paint(scene: &Scene, window: &mut Window, _cx: &mut App) {
+pub fn paint(scene: &Scene, window: &mut Window, cx: &mut App) {
     for (bounds, corners, colour) in &scene.quads {
         window.paint_quad(fill(*bounds, *colour).corner_radii(*corners));
     }
     for (path, colour) in &scene.paths {
         window.paint_path(path.clone(), *colour);
+    }
+    for label in &scene.labels {
+        let line = window.text_system().shape_line(
+            label.text.clone().into(),
+            px(label.size),
+            &[TextRun {
+                len: label.text.len(),
+                font: font(".SystemUIFont"),
+                color: label.colour.into(),
+                ..TextRun::default()
+            }],
+            None,
+        );
+        let _ = line.paint(
+            point(scene.origin.x + px(label.x), scene.origin.y + px(label.y)),
+            px(label.size * 1.35),
+            TextAlign::Left,
+            None,
+            window,
+            cx,
+        );
     }
 }
 
@@ -174,6 +241,7 @@ struct Ink {
     beat: Rgba,
     bar: Rgba,
     band: Rgba,
+    number: Rgba,
 }
 
 fn ink(look: Look) -> Ink {
@@ -186,6 +254,7 @@ fn ink(look: Look) -> Ink {
             beat: hex(0x0000_0022),
             bar: hex(0x0000_0044),
             band: hex(0xffff_ff22),
+            number: hex(0x0000_00a6),
         },
         Look::Plain => Ink {
             surface: hex(0x0d11_17ff),
@@ -195,6 +264,7 @@ fn ink(look: Look) -> Ink {
             beat: hex(0xffff_ff2e),
             bar: hex(0xffff_ff5c),
             band: hex(0xffff_ff1a),
+            number: hex(0xffff_ff8c),
         },
     }
 }
@@ -333,7 +403,22 @@ pub fn build(state: &ViewState, origin: Point<Pixels>, width: f32, height: f32) 
             );
         }
 
-        // 4. The grid, when it goes over, or into the margin above the signal.
+        // 4. The bar numbers, in the margin, whenever there is a grid to number.
+        if state.grid_mode != GridMode::Off && state.bar_numbers != BarNumbers::Never {
+            bar_numbers(
+                &mut scene,
+                state,
+                &ink,
+                start,
+                end,
+                card_top,
+                card_bottom,
+                bar_px,
+                x_of,
+            );
+        }
+
+        // 5. The grid, when it goes over, or into the margin above the signal.
         if state.grid_mode == GridMode::Ticks {
             grid_ticks(
                 &mut scene, state, &ink, start, end, card_top, beat_px, bar_px, x_of,
@@ -392,6 +477,71 @@ fn grid_lines(
         scene.push(beats, ink.beat);
     }
     scene.push(bars, ink.bar);
+}
+
+/// Bar numbers in the top margin, beside their tick. `Always` writes as many as fit, `Hover` only
+/// the bar the pointer is over, and the step doubles until labels stop colliding.
+#[allow(clippy::too_many_arguments)]
+fn bar_numbers(
+    scene: &mut Scene,
+    state: &ViewState,
+    ink: &Ink,
+    start: f64,
+    end: f64,
+    top: f32,
+    bottom: f32,
+    bar_px: f32,
+    x_of: impl Fn(f64) -> f32,
+) {
+    if bar_px < BAR_MIN_PX {
+        return;
+    }
+    let mut step = 1i64;
+    while bar_px * (step as f32) < NUMBER_MIN_PX {
+        step *= 2;
+    }
+
+    let mut write = |bar: i64, time: f64| {
+        let x = x_of(time).round();
+        if x < 0.0 {
+            return;
+        }
+        scene.labels.push(Label {
+            x: x + 3.0,
+            y: top + TICK_TOP,
+            size: NUMBER_SIZE,
+            text: format!("{}", bar + 1),
+            colour: ink.number,
+        });
+    };
+
+    match state.bar_numbers {
+        BarNumbers::Never => {}
+        BarNumbers::Always => {
+            for (time, is_bar) in state.grid.lines(start, end) {
+                if is_bar {
+                    let bar = state.grid.bar_of_line(time);
+                    if bar.rem_euclid(step) == 0 {
+                        write(bar, time);
+                    }
+                }
+            }
+        }
+        BarNumbers::Hover => {
+            let Some((pointer_x, pointer_y)) = state.pointer else {
+                return;
+            };
+            if pointer_y < top || pointer_y >= bottom {
+                return;
+            }
+            let time = start + pointer_x as f64 / state.zoom as f64;
+            let bar = state.grid.bar_index(time);
+            let bar_start = state.grid.phase + bar as f64 * state.grid.bar();
+            if bar_start >= start && bar_start <= end {
+                write(bar, bar_start);
+            }
+        }
+    }
 }
 
 /// The grid in the top margin: a bar keeps a longer mark than a beat, and neither crosses the

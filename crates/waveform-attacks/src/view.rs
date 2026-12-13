@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use gpui_kit::*;
 
-use crate::canvas::{self, GridMode, Look, Variant, ViewState};
+use crate::canvas::{self, BarNumbers, GridMode, Look, Variant, ViewState};
 use crate::features::Features;
 use crate::grid::Grid;
 
@@ -20,7 +20,9 @@ pub struct App {
     scroll: f32,
     variant: Variant,
     grid_mode: GridMode,
+    bar_numbers: BarNumbers,
     look: Look,
+    pointer: Option<(f32, f32)>,
     focus: FocusHandle,
     bounds: Option<Bounds<Pixels>>,
 }
@@ -28,10 +30,13 @@ pub struct App {
 pub struct Options {
     pub variant: Variant,
     pub grid_mode: GridMode,
+    pub bar_numbers: BarNumbers,
     pub look: Look,
     pub zoom: f32,
     pub line_height: f32,
     pub scroll: f32,
+    /// A pointer to draw the hover state with, for a screenshot: no mouse is driven in a shot.
+    pub pointer: Option<(f32, f32)>,
 }
 
 impl App {
@@ -51,7 +56,9 @@ impl App {
             scroll: options.scroll,
             variant: options.variant,
             grid_mode: options.grid_mode,
+            bar_numbers: options.bar_numbers,
             look: options.look,
+            pointer: options.pointer,
             focus: cx.focus_handle(),
             bounds: None,
         }
@@ -67,7 +74,9 @@ impl App {
             scroll: self.scroll,
             variant: self.variant,
             grid_mode: self.grid_mode,
+            bar_numbers: self.bar_numbers,
             look: self.look,
+            pointer: self.pointer,
         }
     }
 
@@ -95,6 +104,7 @@ impl App {
             "4" => self.variant = Variant::Follower,
             "5" => self.variant = Variant::Bands,
             "g" => self.grid_mode = self.grid_mode.next(),
+            "n" => self.bar_numbers = self.bar_numbers.next(),
             "l" => self.look = self.look.next(),
             "f" => self.fit(),
             "]" | "bracketright" | "=" | "plus" => self.zoom = (self.zoom * 1.3).min(40_000.0),
@@ -104,6 +114,25 @@ impl App {
             _ => return,
         }
         cx.notify();
+    }
+
+    fn on_mouse_move(
+        &mut self,
+        event: &MouseMoveEvent,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // Canvas pixels, not window ones: the hover bar is read against the line it is over.
+        let Some(bounds) = self.bounds else {
+            return;
+        };
+        let x = f32::from(event.position.x - bounds.origin.x);
+        let y = f32::from(event.position.y - bounds.origin.y);
+        let next = (x >= 0.0).then_some((x, y));
+        if next != self.pointer {
+            self.pointer = next;
+            cx.notify();
+        }
     }
 
     fn on_wheel(&mut self, event: &ScrollEvent, _window: &mut Window, cx: &mut Context<Self>) {
@@ -122,8 +151,9 @@ impl Render for App {
         let state = self.state();
         let header = canvas::describe(&state);
         let footer = format!(
-            "1-2 rendering (envelope, plus body) · 3-5 rejected experiments · g grid: {} · l look: {} · [ ] zoom · j k scroll · f fit",
+            "1-2 rendering (envelope, plus body) · 3-5 rejected experiments · g grid: {} · n numbers: {} · l look: {} · [ ] zoom · j k scroll · f fit",
             self.grid_mode.label(),
+            self.bar_numbers.label(),
             self.look.label(),
         );
 
@@ -150,6 +180,7 @@ impl Render for App {
             .key_context("waveform-attacks")
             .on_key_down(cx.listener(Self::on_key))
             .on_scroll(cx.listener(Self::on_wheel))
+            .on_mouse_move(cx.listener(Self::on_mouse_move))
             .child(
                 div()
                     .flex_none()

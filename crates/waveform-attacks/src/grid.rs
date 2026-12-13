@@ -26,6 +26,19 @@ impl Grid {
         self.beat() * self.meter as f64
     }
 
+    /// Which bar a time falls in, counted from 0 at the first downbeat.
+    pub fn bar_index(&self, time: f64) -> i64 {
+        let beats = ((time - self.phase) / self.beat()).floor() as i64;
+        beats.div_euclid(self.meter as i64)
+    }
+
+    /// The bar a bar line opens. Rounded, not floored: a line's time lands a hair before its own
+    /// beat, and flooring it numbers the line one bar short.
+    pub fn bar_of_line(&self, time: f64) -> i64 {
+        let beats = ((time - self.phase) / self.beat()).round() as i64;
+        beats.div_euclid(self.meter as i64)
+    }
+
     /// `(time, is_bar)` for every beat line in `[from, to]`.
     pub fn lines(&self, from: f64, to: f64) -> Vec<(f64, bool)> {
         let beat = self.beat();

@@ -21,7 +21,7 @@ use std::rc::Rc;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AppContext as _, HeadlessAppContext, Window, WindowHandle, px, size};
 
-use crate::canvas::{GridMode, Look, Variant};
+use crate::canvas::{BarNumbers, GridMode, Look, Variant};
 use crate::features::{self, Features};
 use crate::grid::Grid;
 use crate::view::{App, Options};
@@ -81,14 +81,17 @@ fn shoot(cx: &mut HeadlessAppContext, handle: Handle, name: &str) {
     println!("shot: {}", path.display());
 }
 
+/// The kept drawing: body on, the plain surface, ticks in the margin, numbering on hover.
 fn options(variant: Variant, grid_mode: GridMode, look: Look, zoom: f32) -> Options {
     Options {
         variant,
         grid_mode,
+        bar_numbers: BarNumbers::Hover,
         look,
         zoom,
         line_height: 96.0,
         scroll: 0.0,
+        pointer: None,
     }
 }
 
@@ -132,7 +135,7 @@ fn every_variant() {
             &mut cx,
             features.clone(),
             grid,
-            options(variant, GridMode::Over, Look::Plain, 60.0),
+            options(variant, GridMode::Ticks, Look::Plain, 60.0),
         );
         shoot(&mut cx, handle, name);
     }
@@ -143,9 +146,9 @@ fn every_variant() {
 fn every_grid_mode() {
     let (mut cx, features, grid) = setup();
     for (name, mode) in [
+        ("grid-over", GridMode::Over),
         ("grid-under", GridMode::Under),
         ("grid-band", GridMode::Band),
-        ("grid-ticks", GridMode::Ticks),
         ("grid-off", GridMode::Off),
     ] {
         let handle = open(
@@ -169,7 +172,7 @@ fn kept_and_compared() {
             &mut cx,
             features.clone(),
             grid,
-            options(Variant::EnvelopeBody, GridMode::Over, Look::Plain, zoom),
+            options(Variant::EnvelopeBody, GridMode::Ticks, Look::Plain, zoom),
         );
         shoot(&mut cx, handle, &format!("kept-{zoom:.0}"));
     }
@@ -178,7 +181,7 @@ fn kept_and_compared() {
             &mut cx,
             features.clone(),
             grid,
-            options(Variant::EnvelopeBody, GridMode::Over, Look::Blocks, zoom),
+            options(Variant::EnvelopeBody, GridMode::Ticks, Look::Blocks, zoom),
         );
         shoot(&mut cx, handle, &format!("blocks-{zoom:.0}"));
     }
@@ -189,6 +192,19 @@ fn kept_and_compared() {
         options(Variant::EnvelopeBody, GridMode::Ticks, Look::Plain, 240.0),
     );
     shoot(&mut cx, handle, "ticks-240");
+
+    // The numbering, one shot per value. `on hover` needs a pointer, since no mouse is driven.
+    for (name, numbers, pointer) in [
+        ("numbers-always", BarNumbers::Always, None),
+        ("numbers-hover", BarNumbers::Hover, Some((420.0, 140.0))),
+        ("numbers-never", BarNumbers::Never, None),
+    ] {
+        let mut settings = options(Variant::EnvelopeBody, GridMode::Ticks, Look::Plain, 60.0);
+        settings.bar_numbers = numbers;
+        settings.pointer = pointer;
+        let handle = open(&mut cx, features.clone(), grid, settings);
+        shoot(&mut cx, handle, name);
+    }
     for (name, variant) in [
         ("envelope-240", Variant::Envelope),
         ("follower-240", Variant::Follower),
@@ -197,7 +213,7 @@ fn kept_and_compared() {
             &mut cx,
             features.clone(),
             grid,
-            options(variant, GridMode::Over, Look::Plain, 240.0),
+            options(variant, GridMode::Ticks, Look::Plain, 240.0),
         );
         shoot(&mut cx, handle, name);
     }
