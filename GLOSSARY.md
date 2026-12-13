@@ -111,6 +111,17 @@ It is one surface, not a stack of tracks. Its horizontal scale is pixels per sec
 line holds at most the span that scale allows.
 _Avoid_: track area, editor, timeline
 
+**Waveform envelope**:
+The extremes the signal reaches in each drawn column, drawn as the filled silhouette that is
+always there. It is the peak envelope, and it is what turns an attack into a vertical front.
+_Avoid_: contour, outline, peak line
+
+**Waveform body**:
+The signal's sustained power in each drawn column, drawn inside the envelope in a second colour.
+It is the RMS, it shows how loud a note stays while it lasts, and it can be switched off while
+the envelope cannot.
+_Avoid_: RMS band, loudness curve, inner waveform
+
 **Tag**:
 A key-value annotation attached to a part or a mark.
 _Avoid_: label, metadata
