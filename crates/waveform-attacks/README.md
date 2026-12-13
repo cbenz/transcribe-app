@@ -3,10 +3,10 @@
 Throwaway code that answers
 [#16](https://github.com/cbenz/transcribe-app/issues/16) — what the waveform looks like once a beat grid is
 drawn over it, and which drawing makes an attack legible when a bar or beat line crosses it.
-The app draws the waveform from a setting with three values: envelope alone, RMS alone, both.
-This crate draws those three next to three experiments that lost — attack ink, a follower, two
-bands — kept in the code so a later reader can test them again before forgetting them. Nothing
-here is promoted to `crates/`: the answers go into the spec, the code goes.
+The app always draws the signal's envelope and offers one switch beside it: with or without the
+RMS body. This crate draws those two next to three experiments that lost — attack ink, a
+follower, two bands — kept in the code so a later reader can test them again before forgetting
+them. Nothing here is promoted to `crates/`: the answers go into the spec, the code goes.
 
 It is a GPUI Kit app, not egui: [#11](https://github.com/cbenz/transcribe-app/issues/11) made
 `crates/waveform-prototype` an archive.
@@ -28,8 +28,8 @@ screenshot is in — bpm, whose grid it is, zoom, and how many pixels a beat and
 
 | Key | Effect |
 |---|---|
-| `1` `2` `3` | envelope · rms · both — the three values of the setting |
-| `4` `5` `6` | attack ink · follower · bands — the rejected experiments |
+| `1` `2` | envelope · envelope + body — with the body switch off, then on |
+| `3` `4` `5` | attack ink · follower · bands — the rejected experiments |
 | `g` | grid: over the signal → under it → as a background band → off |
 | `l` | look: Blocks (the #7 look) ↔ Plain (the reference look) |
 | `[` `]` | zoom out, in |
@@ -48,9 +48,8 @@ pixels the app drew, halved back from the renderer's device scale.
 
 | Shot | Shows |
 |---|---|
-| `variant-envelope` | envelope alone: today's `waveform_peaks`, one silhouette, one colour |
-| `variant-rms` | RMS alone: the loudness body, no peak envelope |
-| `variant-both` | the reference: outer peak envelope, inner RMS body, two colours |
+| `variant-envelope` | the switch off: today's `waveform_peaks`, one silhouette, one colour |
+| `variant-both` | the switch on: outer peak envelope, inner RMS body, two colours |
 | `variant-onsets` | rejected: the envelope plus a full-height mark wherever onset strength clears 60 % |
 | `variant-follower` | rejected: a fast-attack, slow-release follower as the silhouette |
 | `variant-bands` | rejected: energy over 2 kHz outside, under 200 Hz inside |
@@ -61,7 +60,7 @@ pixels the app drew, halved back from the renderer's device scale.
 
 ## What the shots say
 
-`Both` is the value the shots argue for: peak envelope outside, RMS body inside, on one shared
+The switch on is what the shots argue for: peak envelope outside, RMS body inside, on one shared
 normaliser. Both are filled silhouettes around the same midline, the envelope painted first, so
 where the body peaks it covers the envelope. The first pass scaled each series by its own 99th
 percentile; the body, a loudness figure several times smaller than a peak, was stretched back up
@@ -96,12 +95,8 @@ that the envelope's vertical front does not already say. It was also tried as an
 a mark; that goes with it, and what the canvas shows during a placement is a different question
 this crate does not answer.
 
-`RMS` alone is the value worth stating on its own, since it is now a setting and not a candidate.
-It keeps the reading of loudness and of note lengths, and it still shows an attack as a spike,
-because the drawing takes the maximum RMS of the buckets a column covers. What it loses is the
-distinction the pair exists for: a held chord and a struck note at the same loudness have the same
-shape, and the leading edge is softer, since the body needs one or two buckets to fill where the
-envelope rises in one.
+The body is drawn inside the envelope, never on its own: a shape that carries no reference cannot
+say how close the loudness comes to the peak, which is the only thing it is there to say.
 
 The follower loses what the ticket cares about. A fast-attack, slow-release contour is
 one-pixel-tall at fit zoom and identical to the envelope there, so it earns nothing; at 240 px/s
@@ -142,16 +137,16 @@ hand when the ear disagrees, and the header always says which grid is on screen.
 a fact about the guess, not about the drawing: every verdict above is about how a vertical line
 sits on a rise, and is unchanged by where the lines come from.
 
-## The setting, and what it touches
+## The switch, and what it touches
 
-The three renderings are a user preference, not a property of the project: the rate unit follows
-the same rule ([#22](https://github.com/cbenz/transcribe-app/issues/22): a view, chosen once in the
-preferences), and nothing derived is written to the `.transcribe` file
+The body is a user preference, not a property of the project: the rate unit follows the same rule
+([#22](https://github.com/cbenz/transcribe-app/issues/22): a view, chosen once in the preferences),
+and nothing derived is written to the `.transcribe` file
 ([#17](https://github.com/cbenz/transcribe-app/issues/17)).
 
-The look and the value interact, and no shot here settles it. On the Blocks surface `both` cannot
-deliver two colours, since pastels take dark ink, so either `both` is offered on the plain surface
-only, or the look and the rendering become one four-way choice.
+The look and the switch interact, and no shot here settles it. On the Blocks surface the body
+cannot have a second hue, since pastels take dark ink, so either the body is offered on the plain
+surface only, or the look and the switch become one choice.
 
 ## Two surfaces, not one winner
 

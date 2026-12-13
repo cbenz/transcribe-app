@@ -116,11 +116,10 @@ fn parse() -> Result<Args> {
             "--variant" => {
                 parsed.variant = match value("--variant")?.as_str() {
                     "1" | "envelope" => Variant::Envelope,
-                    "2" | "rms" => Variant::Body,
-                    "3" | "both" => Variant::EnvelopeBody,
-                    "4" | "onsets" => Variant::EnvelopeOnsets,
-                    "5" | "follower" => Variant::Follower,
-                    "6" | "bands" => Variant::Bands,
+                    "2" | "both" => Variant::EnvelopeBody,
+                    "3" | "onsets" => Variant::EnvelopeOnsets,
+                    "4" | "follower" => Variant::Follower,
+                    "5" | "bands" => Variant::Bands,
                     other => anyhow::bail!("unknown variant {other}"),
                 }
             }
