@@ -116,13 +116,15 @@ fn setup() -> (HeadlessAppContext, Rc<Features>, Grid) {
     (cx, features, grid)
 }
 
-/// The five drawings, all on the same look and grid, so only the estimator differs.
+/// The three renderings the app's setting offers, then the three experiments that lost, all on the
+/// same look and grid so only the drawing differs.
 #[test]
 fn every_variant() {
     let (mut cx, features, grid) = setup();
     for (name, variant) in [
         ("variant-envelope", Variant::Envelope),
-        ("variant-body", Variant::EnvelopeBody),
+        ("variant-rms", Variant::Body),
+        ("variant-both", Variant::EnvelopeBody),
         ("variant-onsets", Variant::EnvelopeOnsets),
         ("variant-follower", Variant::Follower),
         ("variant-bands", Variant::Bands),

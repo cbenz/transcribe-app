@@ -3,10 +3,10 @@
 Throwaway code that answers
 [#16](https://github.com/cbenz/transcribe-app/issues/16) — what the waveform looks like once a beat grid is
 drawn over it, and which drawing makes an attack legible when a bar or beat line crosses it.
-Of the five candidates, one survives (envelope plus body), two are rejected (follower, bands), one
-answers a different question (attack ink, for placing a mark) and the fifth is today's drawing,
-kept as the baseline. Nothing here is promoted to `crates/`: the answers go into the spec, the
-code goes.
+The app draws the waveform from a setting with three values: envelope alone, RMS alone, both.
+This crate draws those three next to three experiments that lost — attack ink, a follower, two
+bands — kept in the code so a later reader can test them again before forgetting them. Nothing
+here is promoted to `crates/`: the answers go into the spec, the code goes.
 
 It is a GPUI Kit app, not egui: [#11](https://github.com/cbenz/transcribe-app/issues/11) made
 `crates/waveform-prototype` an archive.
@@ -17,7 +17,7 @@ It is a GPUI Kit app, not egui: [#11](https://github.com/cbenz/transcribe-app/is
 cargo run --release -p waveform-attacks                       # Erroll Garner – Like It Is (2:48)
 cargo run --release -p waveform-attacks -- piece.m4a          # any file symphonia reads
 cargo run --release -p waveform-attacks -- --info             # duration, rate, the guessed grid
-cargo run --release -p waveform-attacks -- --zoom 240 --variant 2 --look plain
+cargo run --release -p waveform-attacks -- --zoom 240 --variant 3 --look plain
 cargo test -p waveform-attacks                                # writes the screenshot matrix
 ```
 
@@ -28,7 +28,8 @@ screenshot is in — bpm, whose grid it is, zoom, and how many pixels a beat and
 
 | Key | Effect |
 |---|---|
-| `1` `2` `3` `4` `5` | envelope · envelope + body · envelope + attack ink · follower · bands |
+| `1` `2` `3` | envelope · rms · both — the three values of the setting |
+| `4` `5` `6` | attack ink · follower · bands — the rejected experiments |
 | `g` | grid: over the signal → under it → as a background band → off |
 | `l` | look: Blocks (the #7 look) ↔ Plain (the reference look) |
 | `[` `]` | zoom out, in |
@@ -47,19 +48,20 @@ pixels the app drew, halved back from the renderer's device scale.
 
 | Shot | Shows |
 |---|---|
-| `variant-envelope` | one silhouette, one colour: today's `waveform_peaks` |
-| `variant-body` | the reference: outer peak envelope, inner RMS body, two colours |
-| `variant-onsets` | the envelope plus a full-height mark wherever onset strength clears 60 % |
+| `variant-envelope` | envelope alone: today's `waveform_peaks`, one silhouette, one colour |
+| `variant-rms` | RMS alone: the loudness body, no peak envelope |
+| `variant-both` | the reference: outer peak envelope, inner RMS body, two colours |
+| `variant-onsets` | rejected: the envelope plus a full-height mark wherever onset strength clears 60 % |
 | `variant-follower` | rejected: a fast-attack, slow-release follower as the silhouette |
 | `variant-bands` | rejected: energy over 2 kHz outside, under 200 Hz inside |
-| `grid-under`, `grid-band`, `grid-off` | where a grid line can go; the over case is `variant-body` |
+| `grid-under`, `grid-band`, `grid-off` | where a grid line can go; the over case is `variant-both` |
 | `kept-240`, `kept-600` | the kept drawing at 240 and 600 px/s, where a bar is 439 and 1098 px |
 | `blocks-60`, `blocks-240` | the #7 look beside it, same estimator |
 | `envelope-240`, `follower-240` | the two estimators on the same note attack |
 
 ## What the shots say
 
-The two colours that work are peak envelope outside, RMS body inside, and they must share one
+`Both` is the value the shots argue for: peak envelope outside, RMS body inside, on one shared
 normaliser. Both are filled silhouettes around the same midline, the envelope painted first, so
 where the body peaks it covers the envelope. The first pass scaled each series by its own 99th
 percentile; the body, a loudness figure several times smaller than a peak, was stretched back up
@@ -86,13 +88,20 @@ The table's resolution has to follow the finest zoom rather than the fit one: ei
 (500 a second) or per-column min/max off a finer envelope at paint time. Per-column min/max is
 sharp enough as an estimator; its time resolution is what runs out.
 
-Attack ink is not a way to draw the signal, but it answers a different question: where the attacks
-are, when placing a mark. Full-height marks (`variant-onsets`) fire about once every 10 px at fit
-zoom, denser than the beats they would be compared with, so at fit zoom the result is a picket
-fence over the signal; a 90 ms refractory and a 60 % threshold do not separate them from the
-music's own texture. As a drawing that replaces the envelope, it loses. As an aid while placing a
-mark it has a use, on a zoomed line rather than a fitted one, and that use belongs with the
-mark-placement surface rather than here.
+Attack ink is dropped, as a drawing and as an idea. Full-height marks (`variant-onsets`) fire
+about once every 10 px at fit zoom, denser than the beats they would be compared with, so the
+result is a picket fence over the signal; a 90 ms refractory and a 60 % threshold do not separate
+them from the music's own texture, and nothing in the shot tells the eye where a beat should land
+that the envelope's vertical front does not already say. It was also tried as an aid while placing
+a mark; that goes with it, and what the canvas shows during a placement is a different question
+this crate does not answer.
+
+`RMS` alone is the value worth stating on its own, since it is now a setting and not a candidate.
+It keeps the reading of loudness and of note lengths, and it still shows an attack as a spike,
+because the drawing takes the maximum RMS of the buckets a column covers. What it loses is the
+distinction the pair exists for: a held chord and a struck note at the same loudness have the same
+shape, and the leading edge is softer, since the body needs one or two buckets to fill where the
+envelope rises in one.
 
 The follower loses what the ticket cares about. A fast-attack, slow-release contour is
 one-pixel-tall at fit zoom and identical to the envelope there, so it earns nothing; at 240 px/s
@@ -132,6 +141,17 @@ strength: 131.2 bpm, phase 0.076 s, 4/4, on the default recording. `--bpm` and `
 hand when the ear disagrees, and the header always says which grid is on screen. A wrong guess is
 a fact about the guess, not about the drawing: every verdict above is about how a vertical line
 sits on a rise, and is unchanged by where the lines come from.
+
+## The setting, and what it touches
+
+The three renderings are a user preference, not a property of the project: the rate unit follows
+the same rule ([#22](https://github.com/cbenz/transcribe-app/issues/22): a view, chosen once in the
+preferences), and nothing derived is written to the `.transcribe` file
+([#17](https://github.com/cbenz/transcribe-app/issues/17)).
+
+The look and the value interact, and no shot here settles it. On the Blocks surface `both` cannot
+deliver two colours, since pastels take dark ink, so either `both` is offered on the plain surface
+only, or the look and the rendering become one four-way choice.
 
 ## Two surfaces, not one winner
 

@@ -23,6 +23,8 @@ pub const BAR_MIN_PX: f32 = 10.0;
 pub enum Variant {
     /// The archive prototype's drawing: one silhouette, one colour.
     Envelope,
+    /// The loudness body alone: what comes out when the app's third rendering is chosen.
+    Body,
     /// Outer peak envelope, inner loudness body, two colours.
     EnvelopeBody,
     /// Peak envelope, plus a full-height mark wherever an onset is detected.
@@ -413,6 +415,12 @@ fn draw_signal(
                 let scale = 1.0 / features.peak_norm;
                 outer.push((peaks.1 * scale, peaks.0 * scale));
             }
+            Variant::Body => {
+                // The body's own colour, so the shot of the third setting value looks like the
+                // third setting value: one silhouette, the loudness, no peak.
+                let body = features.max_in(&features.rms, t0, t1) / features.peak_norm;
+                inner.push((body, -body));
+            }
             Variant::EnvelopeBody => {
                 let scale = 1.0 / features.peak_norm;
                 outer.push((peaks.1 * scale, peaks.0 * scale));
@@ -438,10 +446,12 @@ fn draw_signal(
         }
     }
 
-    scene.push(
-        silhouette(scene.origin, x1, step, mid, amplitude, &outer),
-        ink.outer,
-    );
+    if !outer.is_empty() {
+        scene.push(
+            silhouette(scene.origin, x1, step, mid, amplitude, &outer),
+            ink.outer,
+        );
+    }
     if !inner.is_empty() {
         scene.push(
             silhouette(scene.origin, x1, step, mid, amplitude, &inner),
@@ -546,6 +556,7 @@ pub fn describe(state: &ViewState) -> String {
         "{} · {:.1} bpm ({source}, {:.3} s phase, 4/4) · {:.0} px/s · beat {:.0} px · bar {:.0} px",
         match state.variant {
             Variant::Envelope => "envelope",
+            Variant::Body => "rms",
             Variant::EnvelopeBody => "envelope + body",
             Variant::EnvelopeOnsets => "envelope + attack ink",
             Variant::Follower => "follower",

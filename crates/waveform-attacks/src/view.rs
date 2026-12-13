@@ -90,10 +90,11 @@ impl App {
     fn on_key(&mut self, event: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
         match event.keystroke.key.as_str() {
             "1" => self.variant = Variant::Envelope,
-            "2" => self.variant = Variant::EnvelopeBody,
-            "3" => self.variant = Variant::EnvelopeOnsets,
-            "4" => self.variant = Variant::Follower,
-            "5" => self.variant = Variant::Bands,
+            "2" => self.variant = Variant::Body,
+            "3" => self.variant = Variant::EnvelopeBody,
+            "4" => self.variant = Variant::EnvelopeOnsets,
+            "5" => self.variant = Variant::Follower,
+            "6" => self.variant = Variant::Bands,
             "g" => self.grid_mode = self.grid_mode.next(),
             "l" => self.look = self.look.next(),
             "f" => self.fit(),
@@ -122,7 +123,7 @@ impl Render for App {
         let state = self.state();
         let header = canvas::describe(&state);
         let footer = format!(
-            "1-5 drawing · g grid: {} · l look: {} · [ ] zoom · j k scroll · f fit",
+            "1-3 rendering (envelope, rms, both) · 4-6 rejected experiments · g grid: {} · l look: {} · [ ] zoom · j k scroll · f fit",
             self.grid_mode.label(),
             self.look.label(),
         );
