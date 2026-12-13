@@ -1,0 +1,15 @@
+[package]
+name = "waveform-attacks"
+description = "Throwaway prototype: the waveform under a beat grid, for #16"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow = "1"
+gpui-kit = "0.11"
+symphonia = { version = "0.6", features = ["all"] }
+
+[dev-dependencies]
+gpui-kit = { version = "0.11", features = ["test-support"] }
+image = "0.25"

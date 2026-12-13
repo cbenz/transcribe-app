@@ -5,6 +5,7 @@ members = [
     "crates/stretch-bench",
     "crates/waveform-prototype",
     "crates/toolkit-spike-gpui",
+    "crates/waveform-attacks",
 ]
 default-members = ["crates/engine"]
 
