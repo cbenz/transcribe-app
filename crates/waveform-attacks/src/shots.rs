@@ -145,6 +145,7 @@ fn every_grid_mode() {
     for (name, mode) in [
         ("grid-under", GridMode::Under),
         ("grid-band", GridMode::Band),
+        ("grid-ticks", GridMode::Ticks),
         ("grid-off", GridMode::Off),
     ] {
         let handle = open(
@@ -181,6 +182,13 @@ fn kept_and_compared() {
         );
         shoot(&mut cx, handle, &format!("blocks-{zoom:.0}"));
     }
+    let handle = open(
+        &mut cx,
+        features.clone(),
+        grid,
+        options(Variant::EnvelopeBody, GridMode::Ticks, Look::Plain, 240.0),
+    );
+    shoot(&mut cx, handle, "ticks-240");
     for (name, variant) in [
         ("envelope-240", Variant::Envelope),
         ("follower-240", Variant::Follower),

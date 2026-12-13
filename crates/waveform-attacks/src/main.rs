@@ -128,6 +128,7 @@ fn parse() -> Result<Args> {
                     "over" => GridMode::Over,
                     "under" => GridMode::Under,
                     "band" => GridMode::Band,
+                    "ticks" => GridMode::Ticks,
                     "off" => GridMode::Off,
                     other => anyhow::bail!("unknown grid mode {other}"),
                 }

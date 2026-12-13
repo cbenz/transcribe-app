@@ -18,6 +18,10 @@ const BLOCK_RADIUS: f32 = 3.0;
 pub const BEAT_MIN_PX: f32 = 26.0;
 /// A bar line survives longer, since it is the coarser unit.
 pub const BAR_MIN_PX: f32 = 10.0;
+/// Tick heights in the top margin, when the grid is drawn there rather than across the signal.
+const TICK_TOP: f32 = 2.0;
+const BAR_TICK: f32 = 9.0;
+const BEAT_TICK: f32 = 4.0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Variant {
@@ -38,6 +42,8 @@ pub enum GridMode {
     Over,
     Under,
     Band,
+    /// Short marks in the top margin of each card, so no line crosses the signal.
+    Ticks,
     Off,
 }
 
@@ -46,7 +52,8 @@ impl GridMode {
         match self {
             GridMode::Over => GridMode::Under,
             GridMode::Under => GridMode::Band,
-            GridMode::Band => GridMode::Off,
+            GridMode::Band => GridMode::Ticks,
+            GridMode::Ticks => GridMode::Off,
             GridMode::Off => GridMode::Over,
         }
     }
@@ -56,6 +63,7 @@ impl GridMode {
             GridMode::Over => "over the signal",
             GridMode::Under => "under the signal",
             GridMode::Band => "as a background band",
+            GridMode::Ticks => "as ticks in the top margin",
             GridMode::Off => "off",
         }
     }
@@ -325,8 +333,12 @@ pub fn build(state: &ViewState, origin: Point<Pixels>, width: f32, height: f32) 
             );
         }
 
-        // 4. The grid, when it goes over.
-        if state.grid_mode == GridMode::Over {
+        // 4. The grid, when it goes over, or into the margin above the signal.
+        if state.grid_mode == GridMode::Ticks {
+            grid_ticks(
+                &mut scene, state, &ink, start, end, card_top, beat_px, bar_px, x_of,
+            );
+        } else if state.grid_mode == GridMode::Over {
             grid_lines(
                 &mut scene,
                 state,
@@ -380,6 +392,34 @@ fn grid_lines(
         scene.push(beats, ink.beat);
     }
     scene.push(bars, ink.bar);
+}
+
+/// The grid in the top margin: a bar keeps a longer mark than a beat, and neither crosses the
+/// signal, so the only vertical lines over the waveform are the attacks themselves.
+#[allow(clippy::too_many_arguments)]
+fn grid_ticks(
+    scene: &mut Scene,
+    state: &ViewState,
+    ink: &Ink,
+    start: f64,
+    end: f64,
+    top: f32,
+    beat_px: f32,
+    bar_px: f32,
+    x_of: impl Fn(f64) -> f32,
+) {
+    if bar_px < BAR_MIN_PX {
+        return;
+    }
+    let show_beats = beat_px >= BEAT_MIN_PX;
+    for (time, is_bar) in state.grid.lines(start, end) {
+        let x = x_of(time).round();
+        if is_bar {
+            scene.rect(x, top + TICK_TOP, 1.0, BAR_TICK, ink.bar);
+        } else if show_beats {
+            scene.rect(x, top + TICK_TOP, 1.0, BEAT_TICK, ink.beat);
+        }
+    }
 }
 
 /// One silhouette per shape: the outer edge left to right, then the lower edge back. Two shapes at

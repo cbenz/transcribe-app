@@ -30,7 +30,7 @@ screenshot is in — bpm, whose grid it is, zoom, and how many pixels a beat and
 |---|---|
 | `1` `2` | envelope · envelope + body — with the body switch off, then on |
 | `3` `4` `5` | attack ink · follower · bands — the rejected experiments |
-| `g` | grid: over the signal → under it → as a background band → off |
+| `g` | grid: over the signal → under it → as a background band → as ticks in the top margin → off |
 | `l` | look: Blocks (the #7 look) ↔ Plain (the reference look) |
 | `[` `]` | zoom out, in |
 | `j` `k` | scroll a line down, up |
@@ -53,7 +53,8 @@ pixels the app drew, halved back from the renderer's device scale.
 | `variant-onsets` | rejected: the envelope plus a full-height mark wherever onset strength clears 60 % |
 | `variant-follower` | rejected: a fast-attack, slow-release follower as the silhouette |
 | `variant-bands` | rejected: energy over 2 kHz outside, under 200 Hz inside |
-| `grid-under`, `grid-band`, `grid-off` | where a grid line can go; the over case is `variant-both` |
+| `grid-under`, `grid-band`, `grid-ticks`, `grid-off` | where the grid goes; the over case is `variant-both` |
+| `ticks-240` | ticks at 240 px/s, where a bar is 439 px and a beat 110 px |
 | `kept-240`, `kept-600` | the kept drawing at 240 and 600 px/s, where a bar is 439 and 1098 px |
 | `blocks-60`, `blocks-240` | the #7 look beside it, same estimator |
 | `envelope-240`, `follower-240` | the two estimators on the same note attack |
@@ -125,6 +126,16 @@ eye needs it (`grid-under`, `grid-band`). Over the signal, bars at 27–36 % whi
 13–18 % read against black and against both signal colours without competing with them. Bars
 appear from 10 px of spacing, beats from 26 px; below that the beat lines turn into texture and
 only bars are drawn (`grid_lines`).
+
+Ticks in the top margin are the second-best placement and the cleanest picture (`grid-ticks`). A
+bar keeps a 9 px mark, a beat 4 px, both in the card's top margin, so the only vertical lines that
+cross the waveform are the attacks themselves, which is exactly the comparison the ticket is
+about: an attack and a beat cannot be confused when only one of them is a full-height line. What
+it costs is distance. To read whether a beat lands on a rise, the eye travels from the margin down
+through the card, and at a 96 px line that trip is long enough that the two edges no longer sit in
+one glance; over the signal, the line runs into the attack and the judgement is immediate. Worth
+keeping as a mode, and as the one to try on a signal-focused surface where the structure matters
+less.
 
 ## The grid is a guess, and the drawing does not depend on it
 
