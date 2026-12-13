@@ -2,8 +2,11 @@
 
 Throwaway code that answers
 [#16](https://github.com/cbenz/transcribe-app/issues/16) — what the waveform looks like once a beat grid is
-drawn over it, and which of five drawings makes an attack legible when a bar or beat line
-crosses it. Nothing here is promoted to `crates/`: the answers go into the spec, the code goes.
+drawn over it, and which drawing makes an attack legible when a bar or beat line crosses it.
+Of the five candidates, one survives (envelope plus body), two are rejected (follower, bands), one
+answers a different question (attack ink, for placing a mark) and the fifth is today's drawing,
+kept as the baseline. Nothing here is promoted to `crates/`: the answers go into the spec, the
+code goes.
 
 It is a GPUI Kit app, not egui: [#11](https://github.com/cbenz/transcribe-app/issues/11) made
 `crates/waveform-prototype` an archive.
@@ -19,9 +22,9 @@ cargo test -p waveform-attacks                                # writes the scree
 ```
 
 The window opens on the kept drawing: envelope and body in two colours, on the plain dark
-surface, grid over the signal. Every other candidate is one key away, and the header states the
-state a screenshot is in — bpm, whose grid it is, zoom, and how many pixels a beat and a bar
-take.
+surface, grid over the signal. Every other candidate is one key away, including the rejected
+ones, which stay in the crate so a reader can see why they lost; the header states the state a
+screenshot is in — bpm, whose grid it is, zoom, and how many pixels a beat and a bar take.
 
 | Key | Effect |
 |---|---|
@@ -47,8 +50,8 @@ pixels the app drew, halved back from the renderer's device scale.
 | `variant-envelope` | one silhouette, one colour: today's `waveform_peaks` |
 | `variant-body` | the reference: outer peak envelope, inner RMS body, two colours |
 | `variant-onsets` | the envelope plus a full-height mark wherever onset strength clears 60 % |
-| `variant-follower` | a fast-attack, slow-release follower as the silhouette |
-| `variant-bands` | energy over 2 kHz outside, under 200 Hz inside |
+| `variant-follower` | rejected: a fast-attack, slow-release follower as the silhouette |
+| `variant-bands` | rejected: energy over 2 kHz outside, under 200 Hz inside |
 | `grid-under`, `grid-band`, `grid-off` | where a grid line can go; the over case is `variant-body` |
 | `kept-240`, `kept-600` | the kept drawing at 240 and 600 px/s, where a bar is 439 and 1098 px |
 | `blocks-60`, `blocks-240` | the #7 look beside it, same estimator |
@@ -60,10 +63,19 @@ The two colours that work are peak envelope outside, RMS body inside, and they m
 normaliser. Both are filled silhouettes around the same midline, the envelope painted first, so
 where the body peaks it covers the envelope. The first pass scaled each series by its own 99th
 percentile; the body, a loudness figure several times smaller than a peak, was stretched back up
-until it filled the envelope and left the orange a one-pixel fringe. On one scale (`peak_norm`)
-the orange sits visibly outside the blue: a dense passage reads as a thick orange fringe over a
-wide body, a sparse one as a thin ribbon. That is the reference's reading, and it survives the
-beat grid.
+until it filled the envelope and left the orange a one-pixel fringe. On one scale (`peak_norm`,
+the 99.5th percentile of `|max|` over the file) the orange sits visibly outside the blue: a dense
+passage reads as a thick orange fringe over a wide body, a sparse one as a thin ribbon. That is
+the reference's reading, and it survives the beat grid.
+
+What the two carry is worth stating, since the heights alone say nothing about why there are two.
+Orange is `min`/`max` per bucket, aggregated over the buckets a drawn column spans, so it shows
+the extremes of the waveform: what an attack does in one or two oscillations. Blue is `rms` over
+the same span, symmetric around the midline, so it shows sustained power: how loud the note is
+while it lasts. A legato chord is a wide blue band with a thin orange rim; an ff staccato is a
+thin blue core inside a fat orange fringe. One colour draws both at the same height, which is why
+a held chord and a struck one read alike in today's `waveform_peaks`. Because RMS is bounded by
+the peak in every bucket, the body always sits inside the envelope by construction.
 
 120 buckets a second holds until roughly 250 px/s. At 60 and 240 px/s the left edge of a piano
 note is a vertical wall one column wide (`kept-240`), which lets the eye check whether a bar line
@@ -74,12 +86,13 @@ The table's resolution has to follow the finest zoom rather than the fit one: ei
 (500 a second) or per-column min/max off a finer envelope at paint time. Per-column min/max is
 sharp enough as an estimator; its time resolution is what runs out.
 
-Attack ink buys nothing. Full-height onset marks (`variant-onsets`) fire about once every 10 px at
-fit zoom, denser than the beats they are meant to be compared with, so the result is a picket
-fence over the signal. A 90 ms refractory and a 60 % threshold do not separate them from the
-music's own texture. What they were to supply, "is this vertical line an attack or a grid beat",
-the envelope already gives: an attack is a vertical front, a beat is a line over it, and both are
-legible at once when the signal is in colour on a dark surface.
+Attack ink is not a way to draw the signal, but it answers a different question: where the attacks
+are, when placing a mark. Full-height marks (`variant-onsets`) fire about once every 10 px at fit
+zoom, denser than the beats they would be compared with, so at fit zoom the result is a picket
+fence over the signal; a 90 ms refractory and a 60 % threshold do not separate them from the
+music's own texture. As a drawing that replaces the envelope, it loses. As an aid while placing a
+mark it has a use, on a zoomed line rather than a fitted one, and that use belongs with the
+mark-placement surface rather than here.
 
 The follower loses what the ticket cares about. A fast-attack, slow-release contour is
 one-pixel-tall at fit zoom and identical to the envelope there, so it earns nothing; at 240 px/s
@@ -87,10 +100,14 @@ one-pixel-tall at fit zoom and identical to the envelope there, so it earns noth
 fortissimo notes into plateaus, the "peak silhouette that smears a piano attack" the ticket names
 as disqualifying.
 
-The bands are the weakest of the five. On one shared scale the high band carries almost no energy
-in solo piano and the drawing collapses to a thread (`variant-bands`); scaled per band it would
-look healthy and mean nothing, since each band would be stretched to the same height. The two
-colours have to be commensurable for the comparison to be worth drawing, and peak against RMS is.
+The bands are the weakest of the five, and the confusing one. Outer is the signal above 2 kHz from
+a one-pole high-pass, inner the signal below 200 Hz from a one-pole low-pass, both on one scale.
+Solo piano keeps most of its energy below 2 kHz, so the outer band is close to the broadband
+envelope and the inner one tracks loudness much as the RMS body does: the shot reads as the inside
+of `variant-body` with different filters, and says less. On one shared scale the high band also
+collapses to a thread; scaled per band it would look healthy and mean nothing, since each band
+would be stretched to the same height. The two colours have to be commensurable for the comparison
+to be worth drawing, and peak against RMS is.
 
 The Blocks look cannot carry the second colour. Pastels take dark ink, so on a block the body can
 only be a second weight of the same black (`blocks-60`): it reads as a darker core, and the
@@ -115,6 +132,17 @@ strength: 131.2 bpm, phase 0.076 s, 4/4, on the default recording. `--bpm` and `
 hand when the ear disagrees, and the header always says which grid is on screen. A wrong guess is
 a fact about the guess, not about the drawing: every verdict above is about how a vertical line
 sits on a rise, and is unchanged by where the lines come from.
+
+## Two surfaces, not one winner
+
+The plain dark surface with the signal in colour is the one to reach for when the work is the
+signal itself: placing a mark, listening for an attack, following the loudness of a passage. The
+Blocks look keeps its use where the parts are the subject. Whether the app ever lets the user
+switch between those two readings as two workspaces, one hiding the structure, is hypothetical
+and not decided here; if it becomes real it belongs with
+[#34](https://github.com/cbenz/transcribe-app/issues/34) (named layouts) or
+[#24](https://github.com/cbenz/transcribe-app/issues/24) (screen inventory), not with this
+ticket.
 
 ## What this does not prove
 
