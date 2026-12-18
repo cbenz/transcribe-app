@@ -29,76 +29,96 @@ _Avoid_: range, region, segment
 
 **Part**:
 A named portion of the piece, "Intro", "A", "B", the vocabulary a chord grid uses. A part
-carries a colour, a type, tags, a meter and a bar count; renaming it renames every occurrence at
-once.
+carries a colour, a type, tags and its **bar**s, each bar carrying its own **meter**; renaming it
+renames every occurrence at once.
 _Avoid_: section, structure, block
 
 **Part variant**:
-A part that departs from another one while sharing most of it, written `A'`. It keeps a link
-to the part it varies, and carries a bar count and a meter of its own. Not a *variation*: that
-word names a classical form, theme and variations, not an offshoot of a pattern.
+A part that departs from another one while sharing most of it. It keeps a link to the part it
+varies and carries patches on ranges of that part's **bar**s. Not a *variation*: that word names a
+classical form, theme and variations, not an offshoot of a pattern.
 _Avoid_: variation, variant, version, copy
 
 **Group**:
-A reusable sequence of parts: the pattern a group occurrence replays. It carries no timecode.
+A reusable sequence of **part**s, **group**s or **repeat**s. It carries no timecode and belongs to
+the **Structure**.
 _Avoid_: section, block, motif, theme
 
+**Repeat**:
+A child of a **group** in the **Structure** that stands for several occurrences of its child in the
+**Structure realisation**. The realisation stores no count.
+_Avoid_: loop, iteration
+
 **Group occurrence**:
-One pass of the recording, anchored at a timecode: a group's parts in order, or, when it stands
-alone, parts of its own. It is what bears a name.
+One pass of the recording: a group's children in order, or, when it stands alone, children of its
+own. It carries no timecode of its own; its span is bounded by its leaves. It is what bears a
+name.
 _Avoid_: group instance, occurrence, ghost copy, section
 
 **Part occurrence**:
-One pass of a part on the recording, anchored at a timecode. It ends where the next part
-occurrence begins.
+One pass of a **part** on the recording. It carries its start, an optional end that leaves a gap,
+optional timecodes on later **bar**s and an optional **pickup**, and ends at its explicit end or
+where the next **part occurrence** begins.
 _Avoid_: occurrence, instance, copy
 
+**Part start**:
+The instant where a **part occurrence** begins.
+_Avoid_: boundary, marker, cut
+
+**Part end**:
+The instant where a **part occurrence** stops when it is set before the next part occurrence; when
+absent, the part ends where the next begins or at the end of the file.
+_Avoid_: boundary, end marker
+
 **Structure**:
-The complete tiling of the recording by group occurrences, from the start to the end of the
-file. It is a business object in its own right, not a layer of marks, and it has no name.
+The abstract structure of the piece: a set of **group**s, without timecodes, holding the patterns a
+passage replays. It is optional; when no group has been defined it is inferred for display and
+never written, and creating or adopting one makes it stored and authoritative. It is a business
+object in its own right, not a layer of **marks**, and it has no name.
 _Avoid_: form, arrangement, segmentation, file structure
 
-**Form**:
-The sequence of part names a passage reads as — A A B A, A A B, a twelve-bar — derived for
-display and for export, never stored.
-_Avoid_: structure, chart
+**Structure realisation**:
+The concrete reading of the **Structure** on a recording: the **group occurrence**s and their leaf
+**part occurrence**s, which carry the timecodes. Gaps are allowed, and the realisation need not
+cover the whole file.
+_Avoid_: arrangement, form, execution, timeline
 
 ### Musical time
 
 **Bar**:
-One measure of a part, running from one bar line to the next. Bars are counted, never placed one by
-one: a part says how many it holds.
+One measure of a part, carrying its own **meter**. Each **part occurrence** may anchor the timecode
+of a bar. A part with no bar has no **grid**.
 _Avoid_: measure (in prose it is fine; as a name, use bar)
 
+**Bar anchor**:
+A **bar** of a **part occurrence** whose timecode is set explicitly. The start of the occurrence
+anchors its first bar; an anchor on a later bar marks where the tempo or meter changes.
+_Avoid_: tick, sync point
+
 **Beat**:
-The pulse inside a bar. Beats per bar belong to the part, as its meter.
+The pulse inside a **bar**; how many a bar holds is its **meter**.
 _Avoid_: pulse, count, tick
 
 **Meter**:
-How many beats a bar holds, such as 4/4 or 3/4. A part carries its meter beside its bar count.
+How many **beat**s a **bar** holds, such as 4/4 or 3/4. Each bar of a part carries its own.
 _Avoid_: time signature, tempo
 
 **Tempo**:
 The speed a passage is played at, as a number of beats per minute. It is never entered or stored:
-it is what the bar count and the measured duration of a part occurrence say, so it belongs to the
-performance rather than to the pattern.
+it is what the **bar**s and the measured duration between two anchors say, so it belongs to the
+performance rather than to the pattern. A part with an internal anchor has several tempos.
 _Avoid_: speed, BPM as a field
 
 **Grid**:
-The comb of bars and beats drawn over a part occurrence by dividing its duration into its bar
-count. A part without a bar count has no grid, and its notes are placed by timecode alone.
+The comb of bars and beats drawn over a **part occurrence** from its **bar**s and their **meter**s.
+A part with no bar has no grid, and its notes are placed by timecode alone.
 _Avoid_: ruler, mesh, timeline
 
 **Pickup**:
 The lead-in of a part: the instant, earlier than the part's start, where the notes that announce it
-begin. It changes no boundary and joins no grid — a pickup is the tail of the previous bar, and
-playback can start with it or without it.
+begin. It moves no **part start** and joins no **grid** — a pickup is the tail of the previous bar,
+and playback can start with it or without it.
 _Avoid_: anacrusis, up-beat, lead-in, pre-roll
-
-**Tempo hint**:
-The piece's tempo as the user already knows it, before any part has been measured. It proposes and
-informs, and wherever a part exists the derived tempo speaks instead.
-_Avoid_: reference tempo, master tempo, global tempo
 
 **Ignored**:
 The type of a part that does not count for analysis or practice, such as applause, a
